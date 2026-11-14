@@ -47,8 +47,8 @@ package() {
 
 	# Hold the battery at 70-80 % while plugged in 24/7 (battery = built-in UPS; less
 	# swelling and less charging heat). Needs qcom_smbx charge_behaviour: sdm660-mainline
-	# qcom-sdm660-7.2.y 636bbe59c66b (correct battery status also needs PR #234,
-	# chg-state-change irq). Exits as a no-op on kernels without it (pmaports 7.0.14).
+	# qcom-sdm660-7.2.y 636bbe59c66b (correct battery status also needs the chg-state-change
+	# irq, in 7.2.y since 2026-11-03). Exits as a no-op on kernels without it (pmaports 7.0.14).
 	# Above 85 % it drains to 80 % with force-discharge, but only while smb1351-setup
 	# confirms the SMB1351 is configured, or the kernel driver reports it "Not charging" (below).
 	install -Dm755 "$srcdir"/charge-limit "$pkgdir"/usr/libexec/$pkgname/charge-limit

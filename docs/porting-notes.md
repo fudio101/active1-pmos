@@ -170,5 +170,6 @@ driver, no idle-state fix), and `--prune` would remove the profile. Mitigations 
 - An upgrade that includes openssh can leave the running sshd resetting every new connection
   (`kex_exchange_identification: Connection reset by peer`). Keep the session that ran `apk`
   open, and run `sudo systemctl restart sshd` when it finishes.
-- The kernel stays local until the pending upstream work (sdm660-mainline #240, #241) reaches a
-  packaged kernel; the device and firmware packages can follow upstream.
+- The kernel stays local until a packaged kernel has the 7.2.y work (idle-state fix, touchscreen,
+  SMB1351 driver). All of it is in sdm660-mainline `qcom-sdm660-7.2.y` since 2026-11-14; pmaports
+  still ships 7.0.14. The device and firmware packages can follow upstream.
