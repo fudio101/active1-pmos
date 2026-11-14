@@ -71,7 +71,7 @@ nmcli dev wifi list
 nmcli dev wifi connect "SSID" password "PASS"
 nmcli -g IP4.ADDRESS dev show wlan0
 
-# Bluetooth (auto-started)
+# Bluetooth (auto-started by the Server profile; stock install: apk add bluez + enable bluetooth)
 bluetoothctl              # power on / scan on / pair,trust,connect <MAC>
 
 # Tailscale

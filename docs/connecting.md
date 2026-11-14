@@ -91,9 +91,11 @@ ssh fudio101@<wifi-ip>
 ## 3. Bluetooth keyboard
 
 WiFi and Bluetooth share the same WCN3990 chip; both work on mainline. **Bluetooth auto-starts
-at boot** (the `device-vsmart-zangyapro` package enables `bluetooth.service`), so go straight to
-`bluetoothctl` — no need to start it. If the controller reports off, unblock it once with
-`sudo rfkill unblock bluetooth`.
+at boot** on our build: the Server profile (`profile/vsmart-zangyapro-homeserver`) pulls in `bluez`
+and enables `bluetooth.service`, so go straight to `bluetoothctl` — no need to start it. The
+upstream `device-vsmart-zangyapro` package does neither, so a stock console install needs
+`sudo apk add bluez && sudo systemctl enable --now bluetooth` first. If the controller reports
+off, unblock it once with `sudo rfkill unblock bluetooth`.
 
 ```sh
 bluetoothctl
