@@ -1,0 +1,12 @@
+{
+  "name": "active1-pmos",
+  "description": "Skills for the Vsmart Active 1 phone server",
+  "owner": { "name": "active1-pmos maintainers" },
+  "plugins": [
+    {
+      "name": "active1",
+      "source": "./",
+      "description": "Set up, use, build for and flash a Vsmart Active 1 phone running mainline Linux as a small server"
+    }
+  ]
+}

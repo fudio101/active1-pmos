@@ -1,0 +1,7 @@
+{
+  "name": "active1",
+  "description": "Set up, use, build for and flash a Vsmart Active 1 phone running mainline Linux as a small server",
+  "author": { "name": "active1-pmos maintainers" },
+  "repository": "https://github.com/fudio101/active1-pmos",
+  "skills": ["./.claude/skills/"]
+}
