@@ -20,6 +20,8 @@ Installing over SSH keeps everything on the phone, so it is the normal way. Flas
 1. Edit it, raise `pkgrel`, `DEV checksum <name>`.
 2. `DEV pkg <name>` → `build-output/*.apk`.
 3. `DEV deploy <all new apks of that package>`: a dry run. Expect only the packages you built, plus nothing removed.
+   A package with files under `/usr/lib/udev` or `/usr/share/mkinitfs` (old or new version) also rewrites the boot slot, which the dry run
+   does not say. Tell the user, and treat it like a kernel: somebody with a cable at the next boot.
 4. Show the user the dry run. With their OK, `DEV deploy --yes ...`, then `DEV status`, then `DEV lock release`.
 
 Switching the display package: `DEV deploy --del vsmart-zangyapro-<old mode> <new apk>`. New dependencies are installed before that, with a normal

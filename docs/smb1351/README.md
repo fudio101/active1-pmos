@@ -7,10 +7,10 @@ collected on 2026-10-10, before a driver existed, and explain what a driver has 
 kernel. It keeps the chip from charging. A newer version is in review on linux-pm
 ([`kernel/patches/`](../../kernel/patches/README.md)). Parallel charging is not done. Why an own
 driver: [ADR 0001](../adr/0001-smb1351-own-driver.md). Tracking issue:
-[#1](https://github.com/fudio101/active1-pmos/issues/1). On kernels without the driver, the
-Server profile's stopgap
-([`smb1351-setup`](../../packages/vsmart-zangyapro-homeserver/smb1351-setup)) configures the
-chip from userspace.
+[#1](https://github.com/fudio101/active1-pmos/issues/1). On kernels without the driver,
+nothing configures the chip, so the Server profile's
+[`charge-limit`](../../packages/vsmart-zangyapro-homeserver/charge-limit) never uses
+force-discharge there.
 
 ## Hardware
 | | |
@@ -57,8 +57,9 @@ explains the measured current: about 1.4 A at a 1.5 A ICL, and 435 mA at a 500 m
 the SMB1351 could add as a real parallel charger is untested.
 
 ## The userspace fix (verified)
-Set the enable to **pin active high**, as stock does. The PM660 never raises STAT, so the
-SMB1351 stays off:
+The Server profile did this (`smb1351-setup`, up to r14) until the driver shipped. Set the
+enable to **pin active high**, as stock does. The PM660 never raises STAT, so the SMB1351 stays
+off:
 ```
 0x30 |= 0x40          # CMD_I2C: CMD_BQ_CFG_ACCESS (volatile config writes)
 0x06 = (0x06 & ~0x60) | 0x40   # EN_BY_PIN_HIGH_ENABLE
@@ -127,6 +128,7 @@ Full dumps of `0x1000-0x16ff`: `pm660-*.txt` (here). The rradc `usbin_i` channel
 
 ## How to poke it (kernel with `blsp_i2c2`, driver unbound, VBUS present, root)
 ```sh
+apk add i2c-tools                                # not installed by default
 i2cdump -y -r 0x00-0x4f 0 0x1d b                 # SMB1351
 i2cget  -y 0 0x1d 0x06
 dd if=/sys/kernel/debug/regmap/0-00/registers bs=9 skip=$((0x1340)) count=1   # PM660 (debugfs)
@@ -143,5 +145,6 @@ The regmap debugfs `registers` file has fixed 9-byte lines (`"%04x: %02x\n"`), s
   (PM660 side: `smblib_stat_sw_override_cfg()`, `smblib_set_prop_input_suspend()`).
 - The bus is enabled in the device tree of sdm660-mainline `qcom-sdm660-7.2.y`
   (commit `86c693f9e1b0`).
-- Stopgap: [`packages/vsmart-zangyapro-homeserver/`](../../packages/vsmart-zangyapro-homeserver)
-  (`smb1351-setup`, `smb1351.rules`, `charge-limit`).
+- The drain gate:
+  [`charge-limit`](../../packages/vsmart-zangyapro-homeserver/charge-limit). The former userspace
+  Stopgap (`smb1351-setup`, `smb1351.rules`) is in the git history of the same folder.

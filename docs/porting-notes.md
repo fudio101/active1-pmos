@@ -55,8 +55,21 @@ when the session closes, which looks like "no events". `./dev.sh touch-test` doe
 
 The zap shader `a512_zap.mbn` is what was missing. With it, freedreno reports FD512 (GLES 3.1),
 `glmark2-es2-drm` scores about 512, and surfaceless and device EGL work too, so the GPU is
-usable without a screen. An early `a530_pm4.fw` load warning at boot is harmless: the later
-load works.
+usable without a screen.
+
+## Harmless boot errors
+
+- **`a530_pm4.fw` failed with error -2, then -40.** The initramfs has the `msm` driver but not the
+  GPU firmware, so the first load finds nothing (-2). The -40 is not a symlink loop: `/lib` is a
+  symlink, each firmware path tried costs one link, and the kernel stops after 40 links when the
+  load runs inside a program's `open()`. The GPU loads its firmware later, when something opens
+  `/dev/dri`. Putting the three GPU files into the initramfs should end both errors, but would start
+  the GPU that early for the first time on this phone. Try it only beside the phone with a cable.
+- **`cleanup_irq apid=52 sid=0x3 per=0xd8` with `bad_chained_irq`.** An over-voltage interrupt of the
+  backlight (PM660L WLED) is already pending when Linux switches that block on, before the
+  driver has claimed it. The fuel gauge (`per=0x40`) does the same on most boots. Nothing stays
+  masked. A fix for the PMIC arbiter driver is in review: "spmi: pmic-arb: Clear stale
+  unmapped arbiter IRQs on IRQ activation" (v2, 2026-12-21). It is not tested on this phone.
 
 ## Wi-Fi
 

@@ -20,7 +20,10 @@ about USB ports. Packages, the kernel included, can be installed on the running 
   `vsmart-zangyapro-headless` too and pass both apks in one `deploy`.
 
 Installing a kernel package on the phone writes the boot partition of the current slot by
-itself (`deviceinfo_flash_kernel_on_update`).
+itself (`deviceinfo_flash_kernel_on_update`). So does any package that adds, changes or removes
+files under `/usr/lib/udev` or `/usr/share/mkinitfs`: the initramfs is rebuilt and flashed. For
+those, `deploy` does not pause the boot-slot copy as it does for a kernel. Updating
+`vsmart-zangyapro-homeserver` from r14 or older to r15 is such a case.
 
 Each apk that `deploy` installs is also kept on the phone in `/var/lib/active1-apks/`, and it
 is pinned by checksum in `/etc/apk/world`, so `apk upgrade` leaves it alone.
