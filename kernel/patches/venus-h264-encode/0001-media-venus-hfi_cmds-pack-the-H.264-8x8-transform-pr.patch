@@ -1,0 +1,63 @@
+From c9364e80f0213a0d40f1dc0acf6f3687a2dc3019 Mon Sep 17 00:00:00 2001
+From: Adrian Nguyen <thenguyen1024@gmail.com>
+Date: Sat, 10 Oct 2026 15:37:42 +0700
+Subject: [PATCH] media: venus: hfi_cmds: pack the H.264 8x8 transform property
+ on HFI 3xx
+
+Since commit bfee75f73c37 ("media: venus: venc: add support for
+V4L2_CID_MPEG_VIDEO_H264_8X8_TRANSFORM control"), venc_set_properties()
+always sets HFI_PROPERTY_PARAM_VENC_H264_TRANSFORM_8X8 for H.264, even
+when the transform is disabled. Only the 4xx packer knows the property.
+On HFI 3xx the 3xx packer falls back to the 1xx one, which returns
+-EINVAL, so venc_init_session() fails and every H.264 encode fails at
+VIDIOC_REQBUFS on the OUTPUT queue.
+
+The 3xx firmware supports the property: the downstream vidc_3x driver
+sends HFI_PROPERTY_PARAM_VENC_H264_8X8_TRANSFORM (same id, one u32
+enable) on SDM660. Move the case from the 4xx packer to the 3xx one. The
+4xx and 6xx packers fall back to it, so they are unchanged.
+
+Tested on SDM660 (Vsmart Active 1): ffmpeg h264_v4l2m2m encode failed with
+"output VIDIOC_REQBUFS failed: Invalid argument" before this change.
+
+Fixes: bfee75f73c37 ("media: venus: venc: add support for V4L2_CID_MPEG_VIDEO_H264_8X8_TRANSFORM control")
+Assisted-by: Claude:claude-opus-5-5
+---
+ drivers/media/platform/qcom/venus/hfi_cmds.c | 14 +++++++-------
+ 1 file changed, 7 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/media/platform/qcom/venus/hfi_cmds.c b/drivers/media/platform/qcom/venus/hfi_cmds.c
+index 3ae063094e3e..10f0eb6bbb79 100644
+--- a/drivers/media/platform/qcom/venus/hfi_cmds.c
++++ b/drivers/media/platform/qcom/venus/hfi_cmds.c
+@@ -1174,6 +1174,13 @@ pkt_session_set_property_3xx(struct hfi_session_set_property_pkt *pkt,
+ 		pkt->shdr.hdr.size += sizeof(u32) + sizeof(*intra);
+ 		break;
+ 	}
++	case HFI_PROPERTY_PARAM_VENC_H264_TRANSFORM_8X8: {
++		struct hfi_h264_8x8_transform *in = pdata, *tm = prop_data;
++
++		tm->enable_type = in->enable_type;
++		pkt->shdr.hdr.size += sizeof(u32) + sizeof(*tm);
++		break;
++	}
+ 	case HFI_PROPERTY_PARAM_VDEC_CONTINUE_DATA_TRANSFER:
+ 		/* for 3xx fw version session_continue is used */
+ 		break;
+@@ -1251,13 +1258,6 @@ pkt_session_set_property_4xx(struct hfi_session_set_property_pkt *pkt,
+ 		break;
+ 	}
+ 
+-	case HFI_PROPERTY_PARAM_VENC_H264_TRANSFORM_8X8: {
+-		struct hfi_h264_8x8_transform *in = pdata, *tm = prop_data;
+-
+-		tm->enable_type = in->enable_type;
+-		pkt->shdr.hdr.size += sizeof(u32) + sizeof(*tm);
+-		break;
+-	}
+ 	case HFI_PROPERTY_PARAM_VENC_SESSION_QP_RANGE_V2: {
+ 		struct hfi_quantization_range_v2 *in = pdata, *range = prop_data;
+ 		u32 min_qp, max_qp;
+-- 
+2.43.0
+

@@ -1,43 +1,53 @@
-# Vsmart Active 1 (zangyapro) hardware reference
+# Hardware reference
 
-SoC **Qualcomm SDM660**, PMIC **PM660 + PM660L**, A/B partitions, eMMC.
-Nearly identical to the **Xiaomi Mi A2 (jasmine)** — `sdm660-xiaomi-jasmine.dts` is the base.
+Vsmart Active 1 (PQ6001, `zangyapro`): Qualcomm **SDM660**, PMIC **PM660 + PM660L**, eMMC, A/B
+slots. A rebrand of the BQ Aquaris X2 Pro and close to the Xiaomi Mi A2 (`jasmine`), whose
+device tree was the starting point.
 
-## Core blocks (confirmed working on the port)
-| Block | Status | Notes |
+## Hardware blocks
+
+"Works" means tested on this phone, on a 7.2 kernel unless noted.
+
+| Block | State | Details |
 |---|---|---|
-| CPU | OK | 8 cores, aarch64 |
-| RAM | OK | 3.67 GB usable (4 GB part) |
-| eMMC | OK | HS400, 58.2 GiB, `mmcblk1`, controller `c0c4000.mmc` |
-| USB | OK | NCM gadget; host 172.16.42.2, phone 172.16.42.1 |
-| Display console | OK | DRM DPU+DSI+panel (`card0-DSI-1`), HX83112A DJN 1080x2160 |
-| Charger / battery | OK | `pm660-charger` + `qcom-battery` (PMI8998 FG); needs a >=2 A charger |
-| Parallel charger | Stopgap | SMB1351/1350 @ i2c `0x1d` (blsp_i2c2), no mainline driver; configured from userspace by the server profile. Notes: [`smb1351/README.md`](smb1351/README.md) |
+| CPU | works, no frequency scaling | 8 cores; the clocks stay as the bootloader set them |
+| Idle power states | works | about 40 °C at idle |
+| RAM | works | 3.67 GB usable of 4 GB |
+| eMMC | works | HS400, 58.2 GiB, `mmcblk1`, controller `c0c4000.mmc` |
+| USB device | works | NCM network gadget, phone `172.16.42.1` |
+| USB OTG (host) | never tested | |
+| SD card | never tested | enabled in the device tree |
+| Panel | works | DJN HX83112A, 1080x2160, `card0-DSI-1`, compatible `djn,a1-hx83112a`; reset gpio53, vddio L11A, LAB/IBB 5.4 V, backlight `pm660l_wled` |
+| Touch | works with `TOUCH=1` | Himax HX83112A, i2c-0 at `0x48`, irq gpio67, reset gpio66, product id `0x83112a` |
+| GPU | works | Adreno 512 (freedreno FD512) |
+| Video decode | H.264 works | Venus; other formats not tried |
+| Video encode | does not work | see [`kernel/patches/`](../kernel/patches/README.md) |
+| Wi-Fi, Bluetooth | work | WCN3990 (ath10k, snoc) |
+| Charger, fuel gauge | work | `pm660-charger`, `qcom-battery` (PMI8998 fuel gauge driver); battery 3000 mAh, 4.40 V |
+| Second charger | works | SMB1350/1351 at i2c `0x1d`, [notes](smb1351/README.md) |
+| Audio | does not work | the speaker path (WSA881x on SoundWire) has no mainline support |
+| Modem | never tested | |
+| Camera, GPS, NFC, sensors, vibration, fingerprint | not worked on | |
 
-## Peripherals (status + reference values)
-Stock values were read from the stock dtb (`/tmp/dtbs`). See `porting-notes.md` for the
-bring-up details and the open items.
-| Block | Reference values | Status |
-|---|---|---|
-| WiFi/BT | `qca,wcn3990` + `qcom,icnss`; firmware `board-2.bin` (ath10k WCN3990) | **Works** (firmware ships in `firmware-vsmart-zangyapro`; absent during `fastboot boot`). MAC: serial-derived via bootmac; NM uses a stable per-connection MAC. |
-| GPU | Adreno 512; zap shader `a512_zap.mbn` (from stock `vendor_a/firmware/a512_zap.elf`) | **Works** (freedreno FD512); firmware in `firmware-vsmart-zangyapro`. |
-| Panel | "DJN hx83112a 1080p video mode" (`qcom,mdss_dsi_hx83112a_djn_fhd_video`) | **Works** — DRM DSI panel via `djn,a1-hx83112a` variant added to mainline `panel-himax-hx83112a` (vddio=L11A, LAB/IBB=`lcdb` 5.4V, reset gpio53, backlight pm660l_wled). Minimal init (no reset) leaning on bootloader IC init. |
-| Touch | Himax **HX83112A** TDDI, i2c-0 @ **0x48**, irq gpio67, rst gpio66, product id **0x83112a** | **WIP / parked** — mainline `himax_hx83112b` only knows id 0x83112b; needs an hx83112a variant. |
-| Fingerprint | `goodix,fingerprint` | Not needed |
+Firmware files and where they come from: [`vendor-blobs/`](../vendor-blobs/README.md).
 
-## Verified boot / why pmOS boots and Android GSIs don't
-The Vsmart bootloader injects into the cmdline:
-```
-root=/dev/dm-0 dm="system none ro,0 1 android-verity /dev/mmcblk0p15" skip_initramfs androidboot.veritymode=enforcing
-```
-The mainline kernel logs:
-```
-Unknown kernel command line parameters "skip_initramfs ... dm=android-verity ...", will be passed to user space
-```
-i.e. it ignores them, uses its own initramfs and mounts the pmOS rootfs. No android-verity,
-no lk2nd required.
+## Buttons and USB IDs
 
-## Partition mapping (Android name -> pmOS use)
-- `boot` (boot_a/_b): pmOS boot image.
-- `userdata` (~53 GB): pmOS rootfs image (carries its own /boot and / subpartitions).
-- Stock backups (FileSell fastboot package + EDL package) are kept to restore Android.
+- **Fastboot:** hold Volume Down + Power.
+- USB ID `18d1:d001` when Linux runs (network), `18d1:d00d` in fastboot.
+
+## Partitions
+
+- `boot_a`, `boot_b`: pmOS boot image (current slot; the other one holds a copy, see
+  [A/B slots](flashing.md#ab-slots-and-rescue)).
+- `userdata` (about 53 GB): the pmOS root image, with its own `/boot` and `/` partitions inside.
+- `modemst1`, `modemst2`, `fsg`, `fsc`: modem data with the IMEI. `persist`: factory data.
+- `system_a/b`, `vendor_a/b`, `vbmeta_a/b`: left as stock. The modem, DSP and vendor partitions
+  are read for firmware. There is no `dtbo` partition.
+
+## Stock device tree
+
+The stock boot image carries 111 device trees. The one named "BQ Zangya" is for the SDM636
+variant. This phone is SDM660 (SoC id 317), and its board is **dtb51**, "SDM 660 PM660 + PM660L
+MTP" (msm-id `0x13d`, board-id 8). Its CPU and voltage data differ from the SDM636 one; the
+panel and second charger parts are the same.

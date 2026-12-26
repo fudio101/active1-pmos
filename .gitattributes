@@ -1,0 +1,5 @@
+# LF everywhere, also on a Windows clone: these files are packaged and run on the phone.
+* text=auto eol=lf
+*.bin binary
+*.png binary
+*.jpg binary

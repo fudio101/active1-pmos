@@ -1,0 +1,292 @@
+From 8adec8047c115609b0fbdd0f20f0d9ea1c270083 Mon Sep 17 00:00:00 2001
+From: Adrian Nguyen <thenguyen1024@gmail.com>
+Date: Wed, 2 Dec 2026 13:03:48 +0700
+Subject: [PATCH 3/3] TEST ONLY: qcom_smb1351 v4 (after Sebastian review of v3)
+
+---
+ drivers/power/supply/qcom_smb1351.c | 170 ++++++++++++++++++----------
+ 1 file changed, 110 insertions(+), 60 deletions(-)
+
+diff --git a/drivers/power/supply/qcom_smb1351.c b/drivers/power/supply/qcom_smb1351.c
+index 8089051cb44a..abd4ea56917e 100644
+--- a/drivers/power/supply/qcom_smb1351.c
++++ b/drivers/power/supply/qcom_smb1351.c
+@@ -18,14 +18,17 @@
+ 
+ #include <linux/bitfield.h>
+ #include <linux/bits.h>
++#include <linux/cleanup.h>
+ #include <linux/device.h>
+ #include <linux/err.h>
+ #include <linux/i2c.h>
+ #include <linux/jiffies.h>
++#include <linux/mod_devicetable.h>
+ #include <linux/module.h>
+ #include <linux/power_supply.h>
+ #include <linux/property.h>
+ #include <linux/regmap.h>
++#include <linux/spinlock.h>
+ #include <linux/workqueue.h>
+ 
+ #define SMB1351_VFLOAT_REG		0x03
+@@ -69,9 +72,12 @@ struct smb1351 {
+ 	struct regmap *regmap;
+ 	struct power_supply *psy;
+ 	struct delayed_work work;
++	spinlock_t lock;		/* protects busy, recheck, retry_until */
++	bool busy;			/* work queued or running */
++	bool recheck;			/* a status read failed while busy */
+ 	unsigned long retry_until;	/* jiffies, when to stop retrying */
+-	unsigned int vfloat_code;	/* set before the work is enabled */
+-	bool online;			/* only written by the work */
++	unsigned int vfloat_code;	/* set before the work can run */
++	bool online;			/* written by the work, under lock */
+ 	bool identified;		/* only used by the work */
+ };
+ 
+@@ -169,15 +175,23 @@ static int smb1351_get_property(struct power_supply *psy,
+ 	/*
+ 	 * The chip can lose VBUS, and with it its configuration, without the
+ 	 * PMIC charger reporting a change. If it has been reset or does not
+-	 * answer, run the work again, unless a run with its own deadline is
+-	 * already pending. Report "Unknown" rather than an error, which would
++	 * answer, run the work again, or have the queued or running work check
++	 * the chip once more before it stops, unless it has found the chip gone
++	 * in the meantime. Report "Unknown" rather than an error, which would
+ 	 * drop the whole uevent.
+ 	 */
+ 	ret = smb1351_read_status(chip, &stat);
+-	if (ret && !delayed_work_pending(&chip->work)) {
+-		WRITE_ONCE(chip->retry_until, jiffies +
+-			   msecs_to_jiffies(SMB1351_RETRY_TIMEOUT_MS));
+-		queue_delayed_work(system_freezable_wq, &chip->work, 0);
++	if (ret) {
++		guard(spinlock)(&chip->lock);
++
++		if (chip->online && chip->busy) {
++			chip->recheck = true;
++		} else if (chip->online) {
++			chip->busy = true;
++			chip->retry_until = jiffies +
++				msecs_to_jiffies(SMB1351_RETRY_TIMEOUT_MS);
++			queue_delayed_work(system_freezable_wq, &chip->work, 0);
++		}
+ 	}
+ 
+ 	if (psp == POWER_SUPPLY_PROP_STATUS)
+@@ -242,9 +256,13 @@ static void smb1351_work(struct work_struct *work)
+ 	struct smb1351 *chip = container_of(to_delayed_work(work),
+ 					    struct smb1351, work);
+ 	unsigned int version;
+-	bool online;
++	bool online, changed;
+ 	int ret;
+ 
++	/* This run answers the status reads that failed before it */
++	scoped_guard(spinlock, &chip->lock)
++		chip->recheck = false;
++
+ 	/* The chip only answers while it has VBUS */
+ 	ret = regmap_read(chip->regmap, SMB1351_VERSION_REG, &version);
+ 	online = !ret;
+@@ -260,10 +278,27 @@ static void smb1351_work(struct work_struct *work)
+ 	if (online)
+ 		ret = smb1351_configure(chip);
+ 
+-	if (ret && time_before(jiffies, READ_ONCE(chip->retry_until))) {
+-		queue_delayed_work(system_freezable_wq, &chip->work,
+-				   msecs_to_jiffies(SMB1351_RETRY_MS));
+-		return;
++	scoped_guard(spinlock, &chip->lock) {
++		if (ret && time_before(jiffies, chip->retry_until)) {
++			queue_delayed_work(system_freezable_wq, &chip->work,
++					   msecs_to_jiffies(SMB1351_RETRY_MS));
++			return;
++		}
++
++		changed = online != chip->online;
++		WRITE_ONCE(chip->online, online);
++
++		if (online && chip->recheck &&
++		    !delayed_work_pending(&chip->work)) {
++			/* A status read failed in the meantime, check again */
++			chip->retry_until = jiffies +
++				msecs_to_jiffies(SMB1351_RETRY_TIMEOUT_MS);
++			queue_delayed_work(system_freezable_wq, &chip->work,
++					   msecs_to_jiffies(SMB1351_RETRY_MS));
++		} else {
++			/* Stay busy if the work was queued again while it ran */
++			chip->busy = delayed_work_pending(&chip->work);
++		}
+ 	}
+ 
+ 	if (!online) {
+@@ -278,9 +313,8 @@ static void smb1351_work(struct work_struct *work)
+ 				    ERR_PTR(ret));
+ 	}
+ 
+-	if (online != chip->online) {
++	if (changed) {
+ 		dev_dbg(chip->dev, "VBUS %s\n", online ? "present" : "absent");
+-		WRITE_ONCE(chip->online, online);
+ 		power_supply_changed(chip->psy);
+ 	}
+ }
+@@ -289,13 +323,62 @@ static void smb1351_external_power_changed(struct power_supply *psy)
+ {
+ 	struct smb1351 *chip = power_supply_get_drvdata(psy);
+ 
+-	WRITE_ONCE(chip->retry_until,
+-		   jiffies + msecs_to_jiffies(SMB1351_SETTLE_MS +
+-					      SMB1351_RETRY_TIMEOUT_MS));
++	guard(spinlock)(&chip->lock);
++
++	chip->busy = true;
++	chip->retry_until = jiffies + msecs_to_jiffies(SMB1351_SETTLE_MS +
++						       SMB1351_RETRY_TIMEOUT_MS);
+ 	mod_delayed_work(system_freezable_wq, &chip->work,
+ 			 msecs_to_jiffies(SMB1351_SETTLE_MS));
+ }
+ 
++/* Runs during registration, before the device is added */
++static int smb1351_psy_init(struct power_supply *psy)
++{
++	struct smb1351 *chip = power_supply_get_drvdata(psy);
++	struct power_supply_battery_info *info;
++	int vfloat_uv;
++	int ret;
++
++	ret = power_supply_get_battery_info(psy, &info);
++	if (ret)
++		return dev_err_probe(chip->dev, ret,
++				     "failed to get battery info\n");
++
++	if (power_supply_battery_info_has_prop(info,
++					       POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX))
++		vfloat_uv = info->constant_charge_voltage_max_uv;
++	else if (power_supply_battery_info_has_prop(info,
++						    POWER_SUPPLY_PROP_VOLTAGE_MAX_DESIGN))
++		vfloat_uv = info->voltage_max_design_uv;
++	else
++		vfloat_uv = 0;
++
++	power_supply_put_battery_info(psy, info);
++
++	if (!vfloat_uv)
++		return dev_err_probe(chip->dev, -EINVAL,
++				     "battery has no maximum voltage\n");
++
++	if (vfloat_uv < SMB1351_VFLOAT_MIN_UV ||
++	    vfloat_uv > SMB1351_VFLOAT_MAX_UV)
++		return dev_err_probe(chip->dev, -EINVAL,
++				     "unsupported float voltage %d uV\n",
++				     vfloat_uv);
++
++	chip->vfloat_code = (vfloat_uv - SMB1351_VFLOAT_MIN_UV) /
++			    SMB1351_VFLOAT_STEP_UV;
++
++	/*
++	 * The work uses chip->psy, and external_power_changed() can queue it
++	 * as soon as the power supply is registered, before
++	 * devm_power_supply_register() returns.
++	 */
++	chip->psy = psy;
++
++	return 0;
++}
++
+ static const struct power_supply_desc smb1351_psy_desc = {
+ 	.name = "smb1351-charger",
+ 	.type = POWER_SUPPLY_TYPE_USB,
+@@ -303,6 +386,7 @@ static const struct power_supply_desc smb1351_psy_desc = {
+ 	.num_properties = ARRAY_SIZE(smb1351_properties),
+ 	.get_property = smb1351_get_property,
+ 	.external_power_changed = smb1351_external_power_changed,
++	.init = smb1351_psy_init,
+ };
+ 
+ static const struct regmap_config smb1351_regmap_config = {
+@@ -325,37 +409,29 @@ static int smb1351_probe(struct i2c_client *client)
+ {
+ 	struct device *dev = &client->dev;
+ 	struct power_supply_config psy_cfg = {};
+-	struct power_supply_battery_info *info;
++	struct power_supply *psy;
+ 	struct smb1351 *chip;
+-	int vfloat_uv;
+ 	int ret;
+ 
+-	chip = devm_kzalloc(dev, sizeof(*chip), GFP_KERNEL);
++	chip = devm_kzalloc_obj(dev, *chip);
+ 	if (!chip)
+ 		return -ENOMEM;
+ 
+ 	chip->dev = dev;
++	spin_lock_init(&chip->lock);
++	INIT_DELAYED_WORK(&chip->work, smb1351_work);
+ 
+ 	chip->regmap = devm_regmap_init_i2c(client, &smb1351_regmap_config);
+ 	if (IS_ERR(chip->regmap))
+ 		return dev_err_probe(dev, PTR_ERR(chip->regmap),
+ 				     "failed to initialize regmap\n");
+ 
+-	/*
+-	 * external_power_changed() can run as soon as the power supply is
+-	 * registered, before devm_power_supply_register() returns. Keep the
+-	 * work disabled until the rest of probe is done.
+-	 */
+-	INIT_DELAYED_WORK(&chip->work, smb1351_work);
+-	disable_delayed_work(&chip->work);
+-
+ 	psy_cfg.drv_data = chip;
+ 	psy_cfg.fwnode = dev_fwnode(dev);
+ 
+-	chip->psy = devm_power_supply_register(dev, &smb1351_psy_desc,
+-					       &psy_cfg);
+-	if (IS_ERR(chip->psy))
+-		return dev_err_probe(dev, PTR_ERR(chip->psy),
++	psy = devm_power_supply_register(dev, &smb1351_psy_desc, &psy_cfg);
++	if (IS_ERR(psy))
++		return dev_err_probe(dev, PTR_ERR(psy),
+ 				     "failed to register power supply\n");
+ 
+ 	/*
+@@ -367,34 +443,8 @@ static int smb1351_probe(struct i2c_client *client)
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = power_supply_get_battery_info(chip->psy, &info);
+-	if (ret)
+-		return dev_err_probe(dev, ret, "failed to get battery info\n");
+-
+-	if (power_supply_battery_info_has_prop(info,
+-					       POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX))
+-		vfloat_uv = info->constant_charge_voltage_max_uv;
+-	else if (power_supply_battery_info_has_prop(info,
+-						    POWER_SUPPLY_PROP_VOLTAGE_MAX_DESIGN))
+-		vfloat_uv = info->voltage_max_design_uv;
+-	else
+-		return dev_err_probe(dev, -EINVAL,
+-				     "battery has no maximum voltage\n");
+-
+-	if (vfloat_uv < SMB1351_VFLOAT_MIN_UV ||
+-	    vfloat_uv > SMB1351_VFLOAT_MAX_UV)
+-		return dev_err_probe(dev, -EINVAL,
+-				     "unsupported float voltage %d uV\n",
+-				     vfloat_uv);
+-
+-	chip->vfloat_code = (vfloat_uv - SMB1351_VFLOAT_MIN_UV) /
+-			    SMB1351_VFLOAT_STEP_UV;
+-
+ 	/* Leave the chip to the work, it does not answer without VBUS */
+-	WRITE_ONCE(chip->retry_until,
+-		   jiffies + msecs_to_jiffies(SMB1351_RETRY_TIMEOUT_MS));
+-	enable_delayed_work(&chip->work);
+-	mod_delayed_work(system_freezable_wq, &chip->work, 0);
++	smb1351_external_power_changed(psy);
+ 
+ 	return 0;
+ }
+-- 
+2.43.0
+

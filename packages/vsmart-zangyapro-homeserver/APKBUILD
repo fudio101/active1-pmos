@@ -1,0 +1,99 @@
+# Server profile for the Vsmart Active 1: policy only. Hardware fixes belong in the kernel, device
+# or firmware packages. The base package is needed in every display mode; exactly one package that
+# provides vsmart-zangyapro-display owns the panel (vsmart-zangyapro-headless, or a kiosk: docs/kiosk.md).
+# Build: ./dev.sh pkg vsmart-zangyapro-homeserver
+pkgname=vsmart-zangyapro-homeserver
+pkgver=1
+pkgrel=14
+pkgdesc="Vsmart Active 1 server profile: battery care and boot-slot copy"
+url="https://github.com/fudio101/active1-pmos"
+arch="noarch"
+license="MIT"
+depends="
+	bluez
+	device-vsmart-zangyapro
+	i2c-tools
+	vsmart-zangyapro-display
+	"
+options="!check"
+source="
+	boot-slot-mirror
+	boot-slot-mirror.service
+	boot-slot-mirror.timer
+	boot-slot-record.service
+	charge-limit
+	charge-limit.service
+	low-battery
+	low-battery.service
+	nm-wifi-mac.conf
+	smb1351-setup
+	smb1351-setup.service
+	smb1351.rules
+	"
+
+package() {
+	local sd="$pkgdir"/usr/lib/systemd/system
+
+	mkdir -p "$sd"/multi-user.target.wants
+
+	# Hold the battery at 70-80 % while plugged in 24/7 (battery = built-in UPS; less
+	# swelling and less charging heat). Needs the kernel's charge_behaviour
+	# (sdm660-mainline 7.2); does nothing on kernels without it.
+	# Above 85 % it drains to 80 % with force-discharge, but only while smb1351-setup
+	# confirms the SMB1351 is configured, or the kernel driver reports it "Not charging" (below).
+	install -Dm755 "$srcdir"/charge-limit "$pkgdir"/usr/libexec/$pkgname/charge-limit
+	install -Dm644 "$srcdir"/charge-limit.service "$sd"/$pkgname-charge-limit.service
+	ln -s ../$pkgname-charge-limit.service "$sd"/multi-user.target.wants/
+
+	# Power off at 5 % on battery (or under 3.40 V), so a long power cut does not run the
+	# battery down to the PMIC cutoff (~2.6 V). Power coming back boots it again by itself.
+	install -Dm755 "$srcdir"/low-battery "$pkgdir"/usr/libexec/$pkgname/low-battery
+	install -Dm644 "$srcdir"/low-battery.service "$sd"/$pkgname-low-battery.service
+	ln -s ../$pkgname-low-battery.service "$sd"/multi-user.target.wants/
+
+	# Configure the SMB1351 parallel charger like stock (enable pin active high, float 4.40 V).
+	# Kernels without a driver for it leave it on OTP defaults: always enabled with a 4.50 V
+	# float, so it charges whenever the PM660 suspends its input (force-discharge). Stopgap for
+	# kernels before 7.2.15; stands down while the qcom-smb1351 driver is bound. See docs/smb1351/.
+	install -Dm755 "$srcdir"/smb1351-setup "$pkgdir"/usr/libexec/$pkgname/smb1351-setup
+	install -Dm644 "$srcdir"/smb1351-setup.service "$sd"/$pkgname-smb1351-setup.service
+	ln -s ../$pkgname-smb1351-setup.service "$sd"/multi-user.target.wants/
+	install -Dm644 "$srcdir"/smb1351.rules "$pkgdir"/usr/lib/udev/rules.d/90-$pkgname-smb1351.rules
+
+	# Keep the serial-derived WiFi MAC from bootmac, so DHCP reservations survive reinstalls.
+	install -Dm644 "$srcdir"/nm-wifi-mac.conf \
+		"$pkgdir"/usr/lib/NetworkManager/conf.d/60-$pkgname-wifi-mac.conf
+
+	# Start Bluetooth at boot (a Bluetooth keyboard is the way in when the network is down).
+	ln -s ../bluetooth.service "$sd"/multi-user.target.wants/
+
+	# Keep the other A/B boot slot as a copy of a boot image that has proven itself, so there is
+	# a known-good kernel to switch to by hand (fastboot set_active). The bootloader does not
+	# switch by itself when the running slot is already marked successful.
+	install -Dm755 "$srcdir"/boot-slot-mirror "$pkgdir"/usr/libexec/$pkgname/boot-slot-mirror
+	install -Dm644 "$srcdir"/boot-slot-record.service "$sd"/$pkgname-boot-slot-record.service
+	install -Dm644 "$srcdir"/boot-slot-mirror.service "$sd"/$pkgname-boot-slot-mirror.service
+	install -Dm644 "$srcdir"/boot-slot-mirror.timer "$sd"/$pkgname-boot-slot-mirror.timer
+	ln -s ../$pkgname-boot-slot-record.service "$sd"/multi-user.target.wants/
+	mkdir -p "$sd"/timers.target.wants
+	ln -s ../$pkgname-boot-slot-mirror.timer "$sd"/timers.target.wants/
+
+	# No login prompt on the panel: agetty 2.42 reprints "login:" on every IP address
+	# netlink event, so the panel fills up. Keyboard login still works on tty2 (Ctrl+Alt+F2,
+	# logind autovt). In the base package because a kiosk wants tty1 free as well.
+	ln -s /dev/null "$sd"/getty@tty1.service
+}
+sha512sums="
+6bec034406487c0b5588733d10a40054a0e1c0c6c39d5581eea6c6cdf5243a5c548dedd96d20bcab695004e2ac3f07a0aa7379482f1f43c1de7371ec65ce490f  boot-slot-mirror
+626382cc36ecd11c9101d28b407caf2fc70b268eb439f27c037af39a2a56a4a682f0b24a4b47156d61f4d3288f991b08ec77594089262b90d1237f7d5eb9d0e9  boot-slot-mirror.service
+74fd2536a7911f528a60c60d3cff6b2e2b1637c16785fb8ab1560fe8861943528051f44e9abfc60b1df4c0462fb70a17329eb75fca7174b5b8a221facaef7a8d  boot-slot-mirror.timer
+3c9851a43efe7e7fbaa71e595f347136ff9d23beb44f766017db36e7852683a7ef41008e001cd2bb84bad1fe7d451659eff75569611deffb0bc9627d582a814a  boot-slot-record.service
+e976718b6bf4a67a090273a293931c68ac55dedf294a9cca22997c636da5a1ddaf619df4ea1acdf4d5f9e16e35a19eb19ddcddeeef5ec24e1a2a28fc8755be4b  charge-limit
+76217576c34ec0bfcf5e48faa41ccb0192d5cbb6e50da111d85848612907c7edb396af44459c71aca181275a2161aa8c5e312b04016e7efba82c4f2b0e8480a7  charge-limit.service
+8498504944b779d956f7da8ab7916dfc9401d100780ddac84caf7dbe2bc389099b69b5802fbf838609dc075e50850aa163ea5aae16dc42c265b0846912d68f6b  low-battery
+999810bfa18335458fff4af7cad2ecc9d9566e23f3a75d12a1bea69d0d76ad6d348304c32ab029cf44de2d6c9f12249345ddb185cbb9cb4229545508dda7d243  low-battery.service
+f1a001de09672f1ea68cd4e11970ec1374e26071ebfb1a34edbf9babadd406e3465620ed06cdae53e567ecf073b690f77b75728d94d32c52ac54447f6a00a169  nm-wifi-mac.conf
+8c1f8d43af842cc17463c9b7188055c5d1ed7ba794cae4de2dc820a1229915aec44afce78f1652de4b24593176acb0c67e85b05d3174f1eabfdb175e64e1db78  smb1351-setup
+dbc0f01fd31f9be8113cc485faaa82601261b4416a8fbe3f41aa508e8c1884f22580f62932a05f0882fc5b291cc9803a0db81e41a11618558ed854fbcddce244  smb1351-setup.service
+a0b1dd125b506dc279372172e32df0e213fc8ebc185c60a085a0f3e2138dce80359595df4c4d9768e171c62ee1bbd86ecc7728388b5a3b4528d57fa39bd82f76  smb1351.rules
+"

@@ -1,123 +1,105 @@
-# postmarketOS for the Vsmart Active 1 (zangyapro)
+# Vsmart Active 1 (zangyapro) on mainline Linux
 
-A postmarketOS / mainline-Linux port for the **Vsmart Active 1** (PQ6001, codename
-**zangyapro**, Qualcomm **SDM660**), aimed at running it as a **headless home server**.
+The Vsmart Active 1 (PQ6001, codename `zangyapro`) is an arm64 phone with a Qualcomm SDM660,
+4 GB RAM, a 1080x2160 panel and A/B boot slots. This repo runs it on mainline Linux with
+[Nura](https://nura.eco) (formerly postmarketOS, Alpine based), mainly as a small home server.
 
-The Vsmart Active 1 is a rebrand of the **BQ Aquaris X2 Pro** and is very close to the
-**Xiaomi Mi A2 (jasmine)**, so the port is derived from the jasmine device tree.
+The repo holds one command for build, flash, backup and daily work (`dev.sh`), the Server
+profile and display packages, the kernel option and pending kernel patches, one firmware file, docs and
+Claude Code skills. The terms used here are in [`CONTEXT.md`](CONTEXT.md).
 
-**Why this works where Android GSIs fail:** the Vsmart bootloader enforces dm-android-verity
-and injects `skip_initramfs` + `dm=...android-verity...` into the kernel cmdline. The mainline
-kernel ignores those (they are passed to userspace), so it boots its own initramfs and mounts
-the pmOS rootfs without ever touching android-verity. No lk2nd needed.
+## What works
 
-## Status
+| Works | Does not work, or not tried |
+|---|---|
+| Boot, eMMC, USB network, Wi-Fi, Bluetooth | No audio |
+| GPU (Adreno 512), DSI panel | No CPU frequency scaling |
+| Charging, battery charge limit, second charger chip | SD card, USB OTG and modem: never tested |
+| Touchscreen, with your own kernel build (`TOUCH=1`) | Hardware video encode (decode works) |
 
-Running as a **headless home server**. Working: boot (eMMC HS400), USB + WiFi networking,
-Bluetooth, **GPU** (Adreno 512 / freedreno), **DSI display** (Himax HX83112A DJN 1080×2160, real
-DPU+DSI panel console), SSH, charging (with a ≥2 A charger), and A/B-slot survival across
-reboots (`qbootctl`). Soft reboot — once thought broken — works on a healthy battery (the
-earlier hangs were a low-power brownout). Known issue: the touchscreen is parked. See
-[`docs/porting-notes.md`](docs/porting-notes.md), [`docs/hardware.md`](docs/hardware.md),
-[`docs/connecting.md`](docs/connecting.md), [`docs/cheatsheet.md`](docs/cheatsheet.md) and
-[`docs/flashing.md`](docs/flashing.md) (faster flashing, updating the kernel without fastboot).
+Details per block: [`docs/hardware.md`](docs/hardware.md).
 
-## Layout (mirrors upstream paths)
+## Layout
 
 ```
-dev.sh                                              # build/flash/ssh helper
-profile/vsmart-zangyapro-homeserver/                # local server profile package (never upstream)
-vendor-blobs/                                       # proprietary blobs with no public mirror
-  board-2.bin                                       # WCN3990 RF-calibration (self-hosted, see README inside)
-  README.md                                         # provenance + update instructions for all blobs
-kernel/
-  sdm660-vsmart-zangyapro.dts                       # device tree (edit here)
-  sdm660-xiaomi-jasmine.dts                         # upstream template (reference)
-  *.patch                                           # kernel patch for upstreaming
-wiki/Vsmart_Active_1.wiki                            # source for the live wiki page
-docs/hardware.md  docs/porting-notes.md  docs/flashing.md
-build-output/                                       # boot image + build logs (gitignored)
-scripts/                                            # one-off scripts used during bring-up
+dev.sh            all commands: ./dev.sh help
+lib/              what dev.sh runs, on your computer and on the phone
+config.example    your settings; the real file is ~/.config/active1/config
+pins              the pmaports and pmbootstrap commits that are built
+kernel/           touch.config (TOUCH=1) and patches that are not merged yet
+packages/         our packages: the Server profile and the headless display package
+vendor-blobs/     the one firmware file that we host ourselves
+scripts/          small helpers
+tools/            readers for the wiki and the kernel mailing lists
+docs/             documentation
+.claude/skills/   Claude Code skills (.claude-plugin/ offers them as a plugin)
+private/          yours only, ignored by git: backups, stock dumps, notes
 ```
 
-## Quick start (Linux/macOS, WSL works)
+## Quick start
 
-```bash
-./dev.sh setup                              # install deps, clone pmbootstrap + kernel
-(cd ~/pmbootstrap && ./pmbootstrap.py init) # vendor: any, will be overridden by sync
-./dev.sh all                                # sync -> build kernel -> install -> export
-# put the phone in fastboot (Volume Down + Power), then:
-./dev.sh flash                              # flash boot + userdata + reboot
-./dev.sh ssh                                # ssh fudio101@172.16.42.1 (password 147147)
+Set up your computer first: [`docs/setup.md`](docs/setup.md) (macOS or Linux),
+[`docs/windows.md`](docs/windows.md) (Windows).
+
+```sh
+mkdir -p ~/.config/active1
+cp config.example ~/.config/active1/config && chmod 600 ~/.config/active1/config
+# edit it, then:
+./dev.sh setup            # get the pinned pmbootstrap and pmaports
+./dev.sh build            # build the kernel; does nothing with TOUCH=0
+./dev.sh install          # build the image
+./dev.sh export           # copy it to build-output/image/
 ```
 
-Run `./dev.sh` with no arguments for the full command list. Dev loop:
-**edit `kernel/sdm660-vsmart-zangyapro.dts` → `./dev.sh all` → `./dev.sh flash`.**
+Flash a phone that already runs this repo. The first flash of a stock phone is different, so
+read [`docs/flashing.md`](docs/flashing.md) before it.
 
-## Configuration
+```sh
+./dev.sh backup           # flashing erases everything on the phone
+./dev.sh reboot fastboot  # somebody must be at the USB cable
+./dev.sh flash            # shows what would happen
+./dev.sh flash --yes
+./dev.sh restore          # after the phone has booted
+./dev.sh status
+```
 
-`fudio101` / `147147` throughout this repo are just the original porter's example credentials.
-The **device login user and password are chosen when you run `pmbootstrap init`** — pick your
-own there.
+## Claude Code skills
 
-To point the `./dev.sh` helpers at your own values without editing the tracked script, copy
-[`dev.config.example`](dev.config.example) to `dev.config` (gitignored) and set `SSH_USER`,
-`PASS`, `PHONE_IP`, `FASTBOOT`, etc. (or just export them as env vars). Other defaults live at
-the top of `dev.sh`: device `vsmart-zangyapro`, console UI, SSH enabled, kernel 7.0.x.
+The skills are `setup`, `deploy-app`, `operate`, `build` and `flash`.
 
-> The `maintainer=` field in the APKBUILDs is package metadata (who maintains the package
-> upstream) and stays `fudio101` — you do not change it just by building, only if you take over
-> maintenance.
+- **In this checkout:** start Claude Code in the repo root.
+- **From another project:** install the plugin, and set `REPO` in your config to this
+  checkout. Commands that write files run from there.
 
-## Upstreaming / publishing
+  ```
+  /plugin marketplace add fudio101/active1-pmos
+  /plugin install active1@active1-pmos
+  ```
 
-The port is three upstream contributions, in order:
+## Docs
 
-1. **Kernel** — the 4-patch series in [`kernel/`](kernel) (panel binding → driver → board binding
-   → dts) **merged 2026-06-20** into `qcom-sdm660-7.0.y` as
-   **[sdm660-mainline/linux#186](https://github.com/sdm660-mainline/linux/pull/186)**
-   (branch `fudio101/vsmart-active1-7.0`; superseded #185 on EOL 6.19.y). First
-   developed/tested on `v6.19.10-sdm660`; all patches pass `checkpatch`, `dt_binding_check` and
-   `dtbs_check` clean on 7.0.y (the one dts `checkpatch` warning is the usual MAINTAINERS
-   false-positive; `Assisted-by` tag clean under 7.0.y's checkpatch). Shipped in release tag
-   **`v7.0.14-sdm660`** (cut 2026-08-02).
-2. **pmaports** — **merged 2026-10-21** as
-   [!9720](https://gitlab.postmarketos.org/postmarketOS/pmaports/-/merge_requests/9720)
-   (commits `400b925dec7c` kernel, `ab4fa0908df9` device; the first attempt, !9713, was closed).
-   The kernel maintainer had already bumped pmaports to 7.0.14 in
-   [!9224](https://gitlab.postmarketos.org/postmarketOS/pmaports/-/merge_requests/9224), so the MR
-   only enabled `CONFIG_DRM_PANEL_HIMAX_HX83112A=m` (kernel `7.0.14-r2`) and added
-   `device-vsmart-zangyapro` and `firmware-vsmart-zangyapro` (both `1-r0`, device/testing).
-   `board-2.bin` is self-hosted in `vendor-blobs/` and fetched via a commit-pinned raw GitHub URL;
-   `a512_zap.mbn` comes from TheMuppets; `firmware-5.bin` is generated at build by
-   `ath10k-fwencoder`. The old staging notes (`pmaports-mr/`) are in git history before this
-   commit.
-3. **Wiki** — published at **[wiki.nura.eco/wiki/Vsmart_Active_1_(vsmart-zangyapro)](https://wiki.nura.eco/wiki/Vsmart_Active_1_(vsmart-zangyapro))**. Source kept at [`wiki/Vsmart_Active_1.wiki`](wiki/Vsmart_Active_1.wiki).
+| | |
+|---|---|
+| [Setup](docs/setup.md), [Windows](docs/windows.md) | computer, config, SSH, sharing one phone |
+| [Flashing and updating](docs/flashing.md) | flash, restore, kernel updates, rescue |
+| [Connecting](docs/connecting.md) | USB, Wi-Fi, Bluetooth |
+| [Cheat sheet](docs/cheatsheet.md) | commands on the phone, the Server profile |
+| [For app developers](docs/device.md) | what your app can expect from the phone |
+| [Kiosk](docs/kiosk.md) | the planned display mode (not built) |
+| [Hardware](docs/hardware.md), [porting notes](docs/porting-notes.md), [SMB1351](docs/smb1351/README.md) | technical knowledge |
+| [Decisions](docs/adr/) | why things are this way |
 
-### After the pmaports MR merges — cleanup checklist
+## Rules
 
-Review will take weeks, so this is written down rather than remembered. Once the MR is merged
-upstream, the staging copies in this repo stop being the source of truth and start rotting:
+- **Nothing from this repo is submitted to Nura or postmarketOS.** The work here is
+  AI-assisted, and they forbid that.
+- **Kernel work goes upstream** to [sdm660-mainline](https://github.com/sdm660-mainline/linux)
+  and the kernel mailing lists. Follow their current AI rules, and only a person adds
+  `Signed-off-by`. Pending patches: [`kernel/patches/`](kernel/patches/README.md).
+- **The repo is public.** Personal data and your own services stay in `private/` or in your
+  config. Do not run `git clean` with `-x` here: it can delete your backups.
+- **Never rewrite the history or rename the repo.** Nura's firmware package downloads a file
+  from a fixed commit of it ([`vendor-blobs/`](vendor-blobs/README.md)).
 
-- [x] Delete `pmaports-mr/` — done 2026-10-22.
-- [x] Decide on `pmaports/` — deleted 2026-10-22: it was byte-identical to pmaports main, and
-      upstream is the source of truth. `dev.sh sync` no longer copies the device/firmware
-      packages; they come from the pmaports checkout.
-- [x] `wiki/Vsmart_Active_1.wiki`: done 2026-10-22, live rev 110078 (full rewrite: `packaged = yes`,
-      package fields, status for the packaged 7.0.14 kernel); local copy synced.
-- [x] `docs/cheatsheet.md`: drop "*(Resolved once the port is upstreamed to pmaports.)*" from the
-      `apk upgrade -a` warning and rewrite what the warning now means.
-- [x] `docs/porting-notes.md` "Protecting the local packages from apk": "absent from any public
-      repo" and "or upstreaming to pmaports" both become false.
-- [x] Device and firmware follow upstream — done 2026-10-23: their checksum pins were dropped
-      from `/etc/apk/world`. The installed 1-r0 builds match the repo's, so nothing was
-      reinstalled. The kernel and the server profile stay pinned: the packaged 7.0.14 kernel
-      lacks touch, the SMB1351 driver and the idle-state fix.
-- [x] Update `CLAUDE.md`: the pin rule now covers only the kernel and the profile.
-
-## Environment notes
-
-- Native Linux/macOS: `fastboot` works directly (install `android-tools`).
-- WSL: the phone's USB is on the Windows side, so flash with
-  `FASTBOOT=/mnt/c/adb/fastboot.exe ./dev.sh flash` (or set up usbipd-win). Building works
-  normally inside WSL.
+Issues are on [GitHub](https://github.com/fudio101/active1-pmos/issues). The community also
+has a [wiki page](https://wiki.nura.eco/wiki/Vsmart_Active_1_(vsmart-zangyapro)) for the phone.

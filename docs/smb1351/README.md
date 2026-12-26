@@ -1,9 +1,16 @@
-# SMB1351 parallel charger: notes for writing a driver
+# SMB1351 parallel charger
 
-Collected on 2026-10-10 while debugging `charge_behaviour=force-discharge`. Tracking issue:
-[#1](https://github.com/fudio101/active1-pmos/issues/1). Today the chip is configured by a
-userspace stopgap (`profile/vsmart-zangyapro-homeserver/smb1351-setup`). These notes are what a
-kernel driver needs.
+The board has a second charger chip next to the one in the PM660 PMIC. These notes were
+collected on 2026-10-10, before a driver existed, and explain what a driver has to do.
+
+**Today:** the `qcom-smb1351` driver (version 2) is in sdm660-mainline 7.2 and in Nura's 7.2.15
+kernel. It keeps the chip from charging. A newer version is in review on linux-pm
+([`kernel/patches/`](../../kernel/patches/README.md)). Parallel charging is not done. Why an own
+driver: [ADR 0001](../adr/0001-smb1351-own-driver.md). Tracking issue:
+[#1](https://github.com/fudio101/active1-pmos/issues/1). On kernels without the driver, the
+Server profile's stopgap
+([`smb1351-setup`](../../packages/vsmart-zangyapro-homeserver/smb1351-setup)) configures the
+chip from userspace.
 
 ## Hardware
 | | |
@@ -16,7 +23,7 @@ kernel driver needs.
 | Topology | Parallel charger next to the PM660 SMB2 charger (`qcom,parallel-charger`) |
 | Neighbour | `nxp,ptn36502@1a` (USB-C redriver) on the same bus, also unpowered without VBUS |
 
-Stock DT node (decompiled from the stock kernel in `boot_b`; local copy outside this repo):
+Stock DT node (decompiled from the stock kernel's boot image):
 ```dts
 smb1351-charger@1d {
 	compatible = "qcom,smb1351-charger";
@@ -29,7 +36,7 @@ smb1351-charger@1d {
 ```
 The battery is 3000 mAh, `voltage-max-design` 4.40 V.
 
-## The problem on mainline
+## Without a driver
 Nothing touches the chip, so it runs on its **OTP defaults**:
 - `0x06` CHG_PIN_EN_CTRL = `0x6b` → bits 6:5 = `11` = **EN_BY_PIN_LOW_ENABLE**. The PM660 STAT
   pin is SW-overridden low (`0x1690` = `0x42`: override on, value 0), so the chip is
@@ -49,7 +56,7 @@ So it takes over exactly when the PM660 stops drawing from VBUS. In auto, the PM
 explains the measured current: about 1.4 A at a 1.5 A ICL, and 435 mA at a 500 mA ICL. How much
 the SMB1351 could add as a real parallel charger is untested.
 
-## Fix (verified)
+## The userspace fix (verified)
 Set the enable to **pin active high**, as stock does. The PM660 never raises STAT, so the
 SMB1351 stays off:
 ```
@@ -62,26 +69,24 @@ Revert with `0x06 = 0x6b`, `0x30 = 0x00`, or by unplugging.
 
 ## What a driver has to do
 1. **Configure on every VBUS arrival, not just at probe.** At boot the chip may be unpowered,
-   and it forgets everything on unplug. Hook into the PM660 charger: a `power_supply` notifier on
-   `pm660-charger` (USB online / usb-plugin irq) or a supplier relationship. Note that in
-   force-discharge the PM660 reports `online=0` while VBUS is present and the SMB1351 is
-   powered. A replug in that state must still be caught (the stopgap relies on the limiter
-   noticing within 5 s). Unverified: whether the PM660 usb-plugin irq still fires on a replug while USBIN is suspended.
-2. Right after plug-in the chip may NACK for a moment. Retry, and do not fail probe on NACK.
-3. Minimal sequence (downstream `smb1351_parallel_set_chg_suspend(chip, 0)`):
+   and it forgets everything on unplug. In force-discharge the PM660 reports `online=0` while
+   VBUS is present and the chip is powered, and a replug in that state must still be caught.
+   The driver uses `external_power_changed`: the PM660 usb-plugin interrupt still fires while
+   USBIN is suspended (tested 2026-10-11).
+2. Right after plug-in the chip may NACK for a moment. Retry, and do not fail probe on a NACK.
+3. The downstream minimal sequence (`smb1351_parallel_set_chg_suspend(chip, 0)`):
    - `0x30` bit 6 = 1 (volatile writes)
-   - `0x03` VFLOAT from `qcom,float-voltage-mv` (3500-4500 mV, 20 mV steps)
-   - `0x04` auto-recharge enable + threshold (bit 7 = 0, bit 3 = 1 for 100 mV)
+   - `0x03` VFLOAT from the float voltage (3500-4500 mV, 20 mV steps)
+   - `0x04` auto-recharge enable and threshold (bit 7 = 0, bit 3 = 1 for 100 mV)
    - `0x02` suspend by I2C, APSD off (`SUSPEND_MODE_CTRL_BY_I2C`, clear `APSD_EN`)
    - `0x31` bit 6 = 1 (USB suspend) until a current is assigned
-   - `0x06` bits 6:5 = pin polarity from DT (`0x40` active high), bit 4 = USBCS by I2C
+   - `0x06` bits 6:5 = pin polarity (`0x40` active high), bit 4 = USBCS by I2C
    - `0x01` bits 1:0 = USB 2/3 selection by I2C, 500/100 polarity
    - `0x00` bits 7:4 = fast-charge current index
-4. If it never does real parallel charging, steps 1 and 3 reduce to the enable polarity plus
-   VFLOAT. That is enough for a 24/7 server. Real parallel charging also needs the PM660 side
-   (raise STAT, split FCC, ICL), which `qcom_smbx` does not do.
-5. Mainline has no SMB1351 driver. `smb347-charger.c` is a different family (SMB345/347/358).
-   Search lore for `smb1351` / `smb1350` before writing one.
+4. The mainline driver does less on purpose: it sets the enable to I2C control, leaves charging
+   off and sets the float voltage. Real parallel charging also needs the PM660 side (raise
+   STAT, split the charge current and input limit), which `qcom_smbx` does not do.
+5. `smb347-charger.c` in mainline is a different family (SMB345/347/358).
 
 ## Register map (subset; from downstream `smb1351-charger.c`)
 | Reg | Name | Bits used | OTP value seen |
@@ -120,7 +125,7 @@ Full dumps: `smb1351-i2c.txt` (here).
 Full dumps of `0x1000-0x16ff`: `pm660-*.txt` (here). The rradc `usbin_i` channel reads garbage
 (ramping to ~900 mA) while USBIN is suspended. Do not trust it in that state.
 
-## How to poke it (needs a kernel with `blsp_i2c2` enabled, VBUS present, root)
+## How to poke it (kernel with `blsp_i2c2`, driver unbound, VBUS present, root)
 ```sh
 i2cdump -y -r 0x00-0x4f 0 0x1d b                 # SMB1351
 i2cget  -y 0 0x1d 0x06
@@ -136,6 +141,7 @@ The regmap debugfs `registers` file has fixed 9-byte lines (`"%04x: %02x\n"`), s
   [`smb-reg.h`](https://github.com/LineageOS/android_kernel_xiaomi_sdm660/blob/49688d8750f2fca28271f936cfcfec5d97c0d7a4/drivers/power/supply/qcom/smb-reg.h)
   and [`smb-lib.c`](https://github.com/LineageOS/android_kernel_xiaomi_sdm660/blob/49688d8750f2fca28271f936cfcfec5d97c0d7a4/drivers/power/supply/qcom/smb-lib.c)
   (PM660 side: `smblib_stat_sw_override_cfg()`, `smblib_set_prop_input_suspend()`).
-- Kernel DT commit enabling the bus: sdm660-mainline/linux `86c693f9e1b0` on `qcom-sdm660-7.2.y`
-  (picked by minlexx 2026-10-10; our branch had it as `23e1c7116086`, `7e32073c1088` before sign-off).
-- Stopgap: `profile/vsmart-zangyapro-homeserver/smb1351-setup`, `smb1351.rules`, `charge-limit`.
+- The bus is enabled in the device tree of sdm660-mainline `qcom-sdm660-7.2.y`
+  (commit `86c693f9e1b0`).
+- Stopgap: [`packages/vsmart-zangyapro-homeserver/`](../../packages/vsmart-zangyapro-homeserver)
+  (`smb1351-setup`, `smb1351.rules`, `charge-limit`).
