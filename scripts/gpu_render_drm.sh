@@ -1,22 +1,8 @@
-#!/bin/bash
-SSHOPT="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8"
-IP=192.168.1.2
-sshpass -p 147147 ssh $SSHOPT fudio101@$IP 'true' 2>/dev/null || IP=172.16.42.1
-SSH="sshpass -p 147147 ssh $SSHOPT fudio101@$IP"
-echo "IP=$IP"
-
-echo "===== which glmark2 variants are available? ====="
-$SSH 'ls /usr/bin/glmark2* 2>/dev/null; echo 147147 | sudo -S apk info glmark2 2>/dev/null | head -1'
-
-echo ""
-echo "===== GPU debugfs state (find dri node, dump gpu info) ====="
-$SSH 'echo 147147 | sudo -S sh -c "for n in /sys/kernel/debug/dri/*; do [ -f \$n/gpu ] && { echo \"== \$n/gpu ==\"; cat \$n/gpu; }; done"'
-
-echo ""
-echo "===== GPU chip / microcode (success) in dmesg ====="
-$SSH 'echo 147147 | sudo -S dmesg 2>/dev/null | grep -iE "Adreno|a5xx|chip-id|loaded qcom/a530|GPU.*rev|ME init|gpu_busy" | head'
-
-echo ""
-echo "===== surfaceless EGL render node probe (proves render node usable) ====="
-$SSH 'EGL_PLATFORM=surfaceless eglinfo -B 2>/dev/null | grep -iE "renderer|vendor|EGL_PLATFORM|Device" | head; echo "---"; EGL_PLATFORM=device eglinfo 2>/dev/null | grep -iE "renderer|vendor|device path" | head'
-echo DONE
+#!/usr/bin/env bash
+# Check that the GPU of the phone renders in hardware: GL_RENDERER must say FD512.
+# Needs glmark2 on the phone and a free panel (text console, no kiosk running).
+# Uses the phone from your config (PHONE_SSH).
+set -euo pipefail
+exec "$(dirname "${BASH_SOURCE[0]}")/../dev.sh" ssh '
+command -v glmark2-es2-drm >/dev/null || { echo "glmark2 is missing: sudo apk add glmark2"; exit 1; }
+glmark2-es2-drm -b build:duration=2.0 2>&1 | grep -E "GL_RENDERER|Score|Error"'
