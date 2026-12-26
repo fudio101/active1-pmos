@@ -1,0 +1,36 @@
+From 000c1ed0e7ccaf56ac8e6a8a391b3fc480cfac91 Mon Sep 17 00:00:00 2001
+From: Adrian Nguyen <thenguyen1024@gmail.com>
+Date: Sun, 11 Oct 2026 19:27:46 +0700
+Subject: [PATCH] dt-bindings: vendor-prefixes: Add Vsmart
+
+Add a vendor prefix for Vsmart, the phone brand of VinSmart Research
+and Manufacturer JSC [1], a Vingroup company in Vietnam that made
+Android phones from 2018 to 2021. The prefix will be used for the
+Vsmart Active 1.
+
+[1] https://en.wikipedia.org/wiki/VinSmart
+
+Assisted-by: LLM
+Signed-off-by: Adrian Nguyen <thenguyen1024@gmail.com>
+---
+ Documentation/devicetree/bindings/vendor-prefixes.yaml | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+index ba2002969373..bf8944fe98f7 100644
+--- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
++++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+@@ -1861,6 +1861,8 @@ patternProperties:
+     description: Vision Optical Technology Co., Ltd.
+   "^vscom,.*":
+     description: VS Visions Systems GmbH
++  "^vsmart,.*":
++    description: VinSmart Research and Manufacturer JSC
+   "^vxt,.*":
+     description: VXT Ltd
+   "^wacom,.*":
+
+base-commit: e2c8975e89ebd674ca86cefaaa96a2bd35ad8e55
+-- 
+2.43.0
+

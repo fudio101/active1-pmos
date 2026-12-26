@@ -1,0 +1,62 @@
+From 940142c5a1e1cd2771410a10bde05e9ed997d7cc Mon Sep 17 00:00:00 2001
+From: Adrian Nguyen <thenguyen1024@gmail.com>
+Date: Sat, 26 Dec 2026 19:37:17 +0700
+Subject: [PATCH v4 0/2] power: supply: Add Qualcomm SMB1351 charger driver
+
+The Vsmart Active 1 (SDM660, PM660) has a second charger, a Qualcomm
+SMB1351, next to the one in its PMIC. Nothing controls it in mainline:
+when qcom_smbx stops charging, the SMB1351 keeps charging the battery.
+
+Patch 1 adds the binding. Patch 2 adds a driver that keeps the SMB1351
+from charging. Parallel charging is left for later.
+
+Tested on the phone with a 7.2 sdm660-mainline kernel [1], plus
+backports of the power_supply_desc.init callback and devm_kzalloc_obj():
+- With the PM660 input suspended, the battery now discharges. Without
+  the driver it charged at about 390 mA.
+- After an unplug the charger goes offline in about 2.4 s. After a
+  replug it is configured again within about 0.4 s.
+- Unbind/bind, module reloads and probing without VBUS work, with no
+  kernel warnings.
+
+I used an LLM coding assistant for this series. It found the cause,
+wrote the code and the texts, and ran the checks. I chose the design,
+did the cable tests and reviewed the result.
+
+[1] https://github.com/sdm660-mainline/linux
+
+Changes in v4:
+- Patch 2: fix races between status reads, the retry work and probe
+  (Sashiko); read the battery info in an init callback (Sebastian); use
+  guard() and devm_kzalloc_obj() (Sebastian, Markus).
+- Rebase onto sre/for-next.
+- Link to v3: https://lore.kernel.org/r/20261114112155.85068-1-thenguyen1024@gmail.com
+
+Changes in v3:
+- Patch 2: set the retry deadline and queue the work under a spinlock
+  (Sashiko).
+- Drop the Assisted-by tags; the tool use is described above.
+- Link to v2: https://lore.kernel.org/r/20261021082841.79147-1-thenguyen1024@gmail.com
+
+Changes in v2:
+- Patch 1: drop monitored-battery from properties (Krzysztof) and add
+  his Reviewed-by.
+- Link to v1: https://lore.kernel.org/r/20261011072135.12757-1-thenguyen1024@gmail.com
+
+Adrian Nguyen (2):
+  dt-bindings: power: supply: Add Qualcomm SMB1351 charger
+  power: supply: Add Qualcomm SMB1351 charger driver
+
+ .../bindings/power/supply/qcom,smb1351.yaml   |  69 +++
+ drivers/power/supply/Kconfig                  |  14 +
+ drivers/power/supply/Makefile                 |   1 +
+ drivers/power/supply/qcom_smb1351.c           | 476 ++++++++++++++++++
+ 4 files changed, 560 insertions(+)
+ create mode 100644 Documentation/devicetree/bindings/power/supply/qcom,smb1351.yaml
+ create mode 100644 drivers/power/supply/qcom_smb1351.c
+
+
+base-commit: 0573359ca7a313cfe272982d817e128af914aac5
+-- 
+2.43.0
+
