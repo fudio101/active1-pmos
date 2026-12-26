@@ -1,0 +1,4 @@
+# The initramfs has the msm driver, so its GPU firmware has to be there too: all three files or none.
+/usr/lib/firmware/qcom/a530_pfp.fw
+/usr/lib/firmware/qcom/a530_pm4.fw
+/usr/lib/firmware/postmarketos/a512_zap.mbn

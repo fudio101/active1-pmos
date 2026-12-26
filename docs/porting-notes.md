@@ -12,7 +12,8 @@ What was learned while bringing the phone up. The current state of each block is
 | pmaports [!9720](https://gitlab.postmarketos.org/postmarketOS/pmaports/-/merge_requests/9720) | `device-vsmart-zangyapro`, `firmware-vsmart-zangyapro`, the panel kernel option |
 
 Both kernel changes are in Nura's 7.2.15 kernel. Only the touch option is off there. What is
-not merged is in [`kernel/patches/`](../kernel/patches/README.md).
+not merged is in [`kernel/patches/`](../kernel/patches/README.md) (not applied) and
+[`kernel/fixes/`](../kernel/fixes) (applied with `TOUCH=1`).
 
 ## Why pmOS boots and Android GSIs do not
 
@@ -57,19 +58,20 @@ The zap shader `a512_zap.mbn` is what was missing. With it, freedreno reports FD
 `glmark2-es2-drm` scores about 512, and surfaceless and device EGL work too, so the GPU is
 usable without a screen.
 
-## Harmless boot errors
+## Boot errors that are fixed
 
-- **`a530_pm4.fw` failed with error -2, then -40.** The initramfs has the `msm` driver but not the
-  GPU firmware, so the first load finds nothing (-2). The -40 is not a symlink loop: `/lib` is a
+Both were harmless. Fixed on 2026-12-26 ([#9](https://github.com/fudio101/active1-pmos/issues/9)).
+
+- **`a530_pm4.fw` failed with error -2, then -40.** The initramfs had the `msm` driver but not the
+  GPU firmware, so the first load found nothing (-2). The -40 was not a symlink loop: `/lib` is a
   symlink, each firmware path tried costs one link, and the kernel stops after 40 links when the
-  load runs inside a program's `open()`. The GPU loads its firmware later, when something opens
-  `/dev/dri`. Putting the three GPU files into the initramfs should end both errors, but would start
-  the GPU that early for the first time on this phone. Try it only beside the phone with a cable.
-- **`cleanup_irq apid=52 sid=0x3 per=0xd8` with `bad_chained_irq`.** An over-voltage interrupt of the
-  backlight (PM660L WLED) is already pending when Linux switches that block on, before the
-  driver has claimed it. The fuel gauge (`per=0x40`) does the same on most boots. Nothing stays
-  masked. A fix for the PMIC arbiter driver is in review: "spmi: pmic-arb: Clear stale
-  unmapped arbiter IRQs on IRQ activation" (v2, 2026-12-21). It is not tested on this phone.
+  load runs inside a program's `open()`. `vsmart-zangyapro-gpu-initramfs` puts the three GPU
+  files into the initramfs. The GPU now starts there, at about 9 s.
+- **`cleanup_irq apid=52 sid=0x3 per=0xd8` with `bad_chained_irq`.** An over-voltage interrupt of
+  the backlight (PM660L WLED) was already pending when Linux switched that block on, before the
+  driver had claimed it. The fuel gauge (`per=0x40`) did the same on most boots. Fixed by
+  [`kernel/fixes/spmi-pmic-arb-clear-stale-irqs.patch`](../kernel/fixes/spmi-pmic-arb-clear-stale-irqs.patch),
+  so only with `TOUCH=1`. Nura's own kernel still prints it.
 
 ## Wi-Fi
 

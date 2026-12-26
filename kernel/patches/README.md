@@ -1,9 +1,11 @@
 # Kernel patches that are not merged yet
 
 Kept here so they are not lost. `dev.sh build` does not apply them: Nura's 7.2.15 kernel already has
-everything the phone needs, except the option in [`../touch.config`](../touch.config).
+everything the phone needs, except the option in [`../touch.config`](../touch.config) and the patches in [`../fixes/`](../fixes).
 
-[`../build-fixes/`](../build-fixes) is different: with `TOUCH=1` those patches are applied. They are commits from
+[`../fixes/`](../fixes) and [`../build-fixes/`](../build-fixes) are different: with `TOUCH=1` those patches are applied.
+`fixes/` holds changes from the kernel lists that the phone needs now: `spmi-pmic-arb-clear-stale-irqs.patch` (v2, in review on
+2026-12-26) stops the `bad_chained_irq` errors at boot. Those in `build-fixes/` are commits from
 mainline Linux that this kernel version needs to build with today's Alpine packages. Drop each one when a new kernel version has it.
 
 | Folder | What | State |

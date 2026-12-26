@@ -1,0 +1,159 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: David Heidelberg <david@ixit.cz>
+Date: Mon, 21 Dec 2026 14:44:19 +0100
+Subject: [PATCH v2] spmi: pmic-arb: Clear stale unmapped arbiter IRQs on IRQ activation
+
+Link: https://lore.kernel.org/all/20261221-b4-spmi-pmic-arb-clear-stale-v2-1-0cc23cf43848@ixit.cz/
+
+The SPMI PMIC arbiter enables interrupt accumulation (ACC_ENABLE) per
+peripheral (APID) rather than per individual IRQ line, while IRQ_STATUS
+holds 8 latched interrupt bits independently of the PMIC peripheral's
+own LATCHED_STS register.
+
+Because qpnpint_irq_domain_activate() only clears the requested bit in
+the PMIC and never clears the arbiter's IRQ_STATUS, unmasking any IRQ on
+that APID sets ACC_ENABLE and immediately raises the parent chained IRQ
+for any stale unmapped bits, triggering cleanup_irq() and a
+bad_chained_irq dump at boot. For example, on PMI8998 with unused
+fuel-gauge BATT_SOC lines (msoc-low, msoc-high, msoc-full):
+
+spmi spmi-0: cleanup_irq apid=219 sid=0x2 per=0x40 irq=4
+spmi spmi-0: cleanup_irq apid=219 sid=0x2 per=0x40 irq=6
+spmi spmi-0: cleanup_irq apid=219 sid=0x2 per=0x40 irq=7
+irq 84, desc: 00000000b5e0b9ef, depth: 0, count: 0, unhandled: 0
+ ->handle_irq():  0000000026ba2ac1, pmic_arb_chained_irq+0x0/0x2ec
+ ->irq_data.chip(): 000000006692380f, qcom_pdc_gic_chip+0x0/0x118
+ ->action(): 00000000f3da14a0
+ ->action->handler(): 0000000049e7e57f, bad_chained_irq+0x0/0x4c
+     IRQ_LEVEL set
+    IRQ_NOPROBE set
+  IRQ_NOREQUEST set
+ IRQ_NOTHREAD set
+
+In qpnpint_irq_domain_activate(), clear the arbiter's IRQ_STATUS bit for
+the IRQ being activated (dropping any edge latched before request_irq())
+together with any stale unmapped IRQ_STATUS bits for the same APID in a
+single IRQ_CLEAR write. Other mapped IRQs on the APID are left untouched,
+preserving the cleanup_irq() behavior introduced by commit b6c176172119
+("spmi: pmic-arb: do not ack and clear peripheral interrupts in cleanup_irq").
+
+Signed-off-by: David Heidelberg <david@ixit.cz>
+---
+Question: I'm using the SID GENMASK(12, 8), which is more or less V8
+PPID_MASK, but since it's only for reading, I assume I don't have to do
+any acrobatics about (11, 8) x (12, 8) bits in v8?
+
+Thanks!
+---
+Changes in v2:
+- Drop qpnpint_irq_unmask() clearing and locking; clear in activate() only.
+  (Abel)
+- Rename helper to pmic_arb_clear_stale_irqs() next to cleanup_irq().
+  (Abel)
+- Drop redundant FIELD_MAX() mask (Abel); use for_each_set_bit().
+- Fold activating IRQ bit into a single IRQ_CLEAR write. (Abel)
+- Clarify commit message and include boot log. (Abel)
+- Lower case hex.
+- Link to v1: https://patch.msgid.link/20261217-b4-spmi-pmic-arb-clear-stale-v1-1-b8a2b01e0b4b@ixit.cz
+
+To: Abel Vesa <abelvesa@kernel.org>
+To: Stephen Boyd <sboyd@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org
+Cc: linux-kernel@vger.kernel.org
+---
+ drivers/spmi/spmi-pmic-arb.c | 28 ++++++++++++++++++++++++++++
+ 1 file changed, 28 insertions(+)
+
+diff --git a/drivers/spmi/spmi-pmic-arb.c b/drivers/spmi/spmi-pmic-arb.c
+index 78b63fdae5b14..c0d38c01b5899 100644
+--- a/drivers/spmi/spmi-pmic-arb.c
++++ b/drivers/spmi/spmi-pmic-arb.c
+@@ -101,16 +101,19 @@ enum pmic_arb_channel {
+ #define PMIC_ARB_MAX_PERIPHS_V8		8192
+ #define PMIC_ARB_TIMEOUT_US		1000
+ #define PMIC_ARB_MAX_TRANS_BYTES	(8)
+ 
+ #define PMIC_ARB_APID_MASK		0xFF
+ #define PMIC_ARB_PPID_MASK		GENMASK(11, 0)
+ #define PMIC_ARB_V8_PPID_MASK		GENMASK(12, 0)
+ 
++#define PMIC_ARB_PPID_SID_MASK		GENMASK(12, 8)
++#define PMIC_ARB_PPID_PER_MASK		GENMASK(7, 0)
++
+ /* interrupt enable bit */
+ #define SPMI_PIC_ACC_ENABLE_BIT		BIT(0)
+ 
+ #define HWIRQ_SID_MASK	GENMASK(28, 24)
+ #define HWIRQ_PID_MASK	GENMASK(23, 16)
+ #define HWIRQ_IRQID_MASK	GENMASK(15, 13)
+ #define HWIRQ_APID_MASK	GENMASK(12, 0)
+ 
+@@ -721,16 +724,40 @@ static void cleanup_irq(struct spmi_pmic_arb_bus *bus, u16 apid, int id)
+ 	u8 per = ppid & 0xFF;
+ 	u8 irq_mask = BIT(id);
+ 
+ 	dev_err_ratelimited(&bus->spmic->dev, "%s apid=%d sid=0x%x per=0x%x irq=%d\n",
+ 			    __func__, apid, sid, per, id);
+ 	writel_relaxed(irq_mask, pmic_arb->ver_ops->irq_clear(bus, apid));
+ }
+ 
++static void pmic_arb_clear_stale_irqs(struct spmi_pmic_arb_bus *bus, u16 apid,
++				      u32 clear)
++{
++	struct spmi_pmic_arb *pmic_arb = bus->pmic_arb;
++	const struct pmic_arb_ver_ops *ver_ops = pmic_arb->ver_ops;
++	u16 ppid = bus->apid_data[apid].ppid;
++	u8 sid = FIELD_GET(PMIC_ARB_PPID_SID_MASK, ppid);
++	u8 per = FIELD_GET(PMIC_ARB_PPID_PER_MASK, ppid);
++	unsigned long status;
++	unsigned long id;
++
++	status = readl_relaxed(ver_ops->irq_status(bus, apid))
++		   & PMIC_ARB_PPID_PER_MASK;
++	status &= ~clear;
++	for_each_set_bit(id, &status, BITS_PER_BYTE) {
++		if (!irq_find_mapping(bus->domain,
++				      spec_to_hwirq(sid, per, id, apid)))
++			clear |= BIT(id);
++	}
++
++	if (clear)
++		writel_relaxed(clear, ver_ops->irq_clear(bus, apid));
++}
++
+ static int periph_interrupt(struct spmi_pmic_arb_bus *bus, u16 apid)
+ {
+ 	struct spmi_pmic_arb *pmic_arb = bus->pmic_arb;
+ 	unsigned int irq;
+ 	u32 status, id;
+ 	int handled = 0;
+ 	u8 sid = (bus->apid_data[apid].ppid >> 8) & 0x1F;
+ 	u8 per = bus->apid_data[apid].ppid & 0xFF;
+@@ -951,16 +978,17 @@ static int qpnpint_irq_domain_activate(struct irq_domain *domain,
+ 			sid, periph, irq, pmic_arb->ee,
+ 			bus->apid_data[apid].irq_ee);
+ 		return -ENODEV;
+ 	}
+ 
+ 	buf = BIT(irq);
+ 	qpnpint_spmi_write(d, QPNPINT_REG_EN_CLR, &buf, 1);
+ 	qpnpint_spmi_write(d, QPNPINT_REG_LATCHED_CLR, &buf, 1);
++	pmic_arb_clear_stale_irqs(bus, apid, buf);
+ 
+ 	return 0;
+ }
+ 
+ static struct irq_chip pmic_arb_irqchip = {
+ 	.name		= "pmic_arb",
+ 	.irq_ack	= qpnpint_irq_ack,
+ 	.irq_mask	= qpnpint_irq_mask,
+
+---
+base-commit: b9e6e52465c9671bf006314041a9f8fd5277f9b1
+change-id: 20261217-b4-spmi-pmic-arb-clear-stale-331680ea6670
+
+Best regards,
+--  
+David Heidelberg <david@ixit.cz>
+
+
