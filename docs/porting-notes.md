@@ -45,7 +45,8 @@ starts in a safe mode, so the driver has an init step: clear the firmware ISR re
 algorithm. An early "Unknown product id: 83112a" was most likely a stale module.
 
 Tested: interrupts and input frames match 1:1, full coverage (X 3-1079, Y 1-2159), up to 5
-fingers. Once seen: `Failed to read input event: -5` when the panel woke up.
+fingers. Touch works again after the panel was blanked and woken. The kernel logs one harmless
+`Failed to read input event: -5` when the panel blanks.
 
 If you capture events by hand over SSH, use `systemd-run`: a background `cat` under `sudo` dies
 when the session closes, which looks like "no events". `./dev.sh touch-test` does this job.
