@@ -11,9 +11,10 @@ Installing over SSH keeps everything on the phone, so it is the normal way. Flas
 ## Where things live
 
 - `packages/<name>/`: our packages. A panel UI is its own package: read `docs/kiosk.md` before starting one.
-- `kernel/touch.config`: options added to Nura's kernel when `TOUCH=1`. `kernel/patches/`: not applied, waiting for upstream.
-- `pins`: the tested pmaports and pmbootstrap commits. `dev.sh` owns the build folder and throws away edits made there.
-- Policy goes into a package, hardware fixes into the kernel. A change made by hand on the phone is lost at the next flash.
+- `kernel/touch.config`: options added to Nura's kernel when `TOUCH=1`. `kernel/fixes/`: patches the phone needs, applied when `TOUCH=1`.
+  `kernel/patches/`: not applied, waiting for upstream.
+- `pins`: the tested pmaports and pmbootstrap commits, and `KERNEL_REV`, our kernel build number. `dev.sh` owns the build folder and throws away edits made there.
+- Policy goes into the Server profile, hardware fixes into the kernel or a package of their own (like `vsmart-zangyapro-gpu-initramfs`). A change made by hand on the phone is lost at the next flash.
 
 ## A package
 
@@ -22,12 +23,19 @@ Installing over SSH keeps everything on the phone, so it is the normal way. Flas
 3. `DEV deploy <all new apks of that package>`: a dry run. Expect only the packages you built, plus nothing removed.
 4. Show the user the dry run. With their OK, `DEV deploy --yes ...`, then `DEV status`, then `DEV lock release`.
 
+**Some packages also rewrite the boot slot**, and the dry run does not say so: those with files (old or new version) under `/usr/lib/udev`,
+`/usr/share/mkinitfs` or `/usr/lib/firmware`, among others. Treat them like a kernel: tell the user, and have somebody with a cable at the next
+boot. `deploy` does not pause the boot-slot copy for them. So after the user's OK: `DEV lock take "<why>"`,
+`DEV root 'systemctl mask --now vsmart-zangyapro-homeserver-boot-slot-mirror.timer'`, `DEV deploy --yes ...`, `DEV reboot`, test,
+`DEV kernel-ok`, `DEV lock release`.
+
 Switching the display package: `DEV deploy --del vsmart-zangyapro-<old mode> <new apk>`. New dependencies are installed before that, with a normal
 `apk add` on the phone (`DEV root 'apk add ...'`, with the user's OK), because `deploy` never downloads.
 
 ## The kernel
 
-1. `TOUCH=1` in the config, then `DEV build` in the background (10 minutes to an hour).
+1. `TOUCH=1` in the config. Changed something in `kernel/`: raise `KERNEL_REV` in `pins`. Then `DEV build` in the background (1 minute with
+   a warm compiler cache, up to an hour without).
 2. **Somebody must be beside the phone with a cable for the first boot.** A kernel that hangs does not fall back to the other slot by itself.
    Ask the user to confirm this, and `DEV backup`.
 3. `DEV deploy <kernel apk>`, show it, then with `--yes`. This pins the kernel, saves the old one in `/var/lib/active1-apks/` on the phone
@@ -37,5 +45,6 @@ Switching the display package: `DEV deploy --del vsmart-zangyapro-<old mode> <ne
 
 ## Newer Nura kernel
 
-Nura ships a new `linux-postmarketos-qcom-sdm660`: set both commits in `pins` to current `main` commits, `DEV setup`, then build
-package, kernel and image once before committing `pins`. Drop patches from `kernel/build-fixes/` that the new kernel already has. Then the kernel steps.
+Nura ships a new `linux-postmarketos-qcom-sdm660`: set both commits in `pins` to current `main` commits and `KERNEL_REV` to 0, and drop
+patches from `kernel/build-fixes/` and `kernel/fixes/` that the new kernel already has. Then `DEV setup`, and build package, kernel and image
+once before committing `pins`. Then the kernel steps.

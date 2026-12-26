@@ -40,6 +40,6 @@ goes away. Decided on 2026-10-10
   `charge-limit` drains only while `smb1351-charger` reads exactly "Not charging", which on
   this driver also proves the chip is configured. Anything else falls back to inhibit-charge,
   so a reset during a drain charges for at most one `DRAIN_INTERVAL` (5 s).
-- **The `smb1351-setup` Stopgap** in the Server profile stands down while the driver is bound
-  (its `--check` then reads the driver's status). It is to be removed once a packaged kernel
-  ships the driver. Nura's 7.2.15 kernel does.
+- **The `smb1351-setup` Stopgap** is gone from the Server profile (r15), because Nura's 7.2.15
+  kernel ships the driver. On a kernel without the driver, nothing configures the chip and
+  `charge-limit` never drains.

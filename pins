@@ -3,3 +3,6 @@
 PMAPORTS_COMMIT=011f6d547a463880d6c138a997e7f212350485fa
 # pmbootstrap 3.13.1 (3.11.1 cannot read the current Alpine index)
 PMBOOTSTRAP_COMMIT=1766d7e3661764f159cc9d9dc01f9ea8747582e0
+# Our build of the kernel at these commits (0-9): raise it when something in kernel/ changes,
+# back to 0 with a new Nura kernel. Otherwise two different kernels get the same version.
+KERNEL_REV=1

@@ -16,8 +16,8 @@ fi
 # The installed display package, whatever its name (headless, a kiosk).
 display=$(apk list -I -P "$DEVICE-display" 2>/dev/null | sed -n 's/^<[^>]*> //; s/-[^-]*-r[0-9]* .*//p' | head -1)
 [ -n "$display" ] || display="$DEVICE-headless"
-# This image's own kernel and profile stay as they are: their pins must survive the old world file.
-ours="^($KPKG|$DEVICE-homeserver|$display)([<>=~].*)?\$"
+# This image's own kernel and packages stay as they are: their pins must survive the old world file.
+ours="^($KPKG|$DEVICE-homeserver|$DEVICE-gpu-initramfs|$display)([<>=~].*)?\$"
 keep=$(grep -E "$ours" /etc/apk/world)
 
 echo "== files =="

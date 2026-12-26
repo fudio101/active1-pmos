@@ -20,7 +20,11 @@ about USB ports. Packages, the kernel included, can be installed on the running 
   `vsmart-zangyapro-headless` too and pass both apks in one `deploy`.
 
 Installing a kernel package on the phone writes the boot partition of the current slot by
-itself (`deviceinfo_flash_kernel_on_update`).
+itself (`deviceinfo_flash_kernel_on_update`). So does any package that adds, changes or removes
+files under `/usr/lib/udev`, `/usr/share/mkinitfs` or `/usr/lib/firmware`, among others: the
+initramfs is rebuilt and flashed. For those, `deploy` does not pause the boot-slot copy as it does
+for a kernel. Updating
+`vsmart-zangyapro-homeserver` from r14 or older to r15 is such a case.
 
 Each apk that `deploy` installs is also kept on the phone in `/var/lib/active1-apks/`, and it
 is pinned by checksum in `/etc/apk/world`, so `apk upgrade` leaves it alone.
@@ -30,7 +34,7 @@ is pinned by checksum in `/etc/apk/world`, so `apk upgrade` leaves it alone.
 | `TOUCH` | Kernel | Updates |
 |---|---|---|
 | `0` (default) | Nura's `linux-postmarketos-qcom-sdm660` (7.2.15 at the [pinned commit](../pins)): panel and SMB1351 driver (v2) included, no touch | `apk upgrade` |
-| `1` | the same recipe plus [`kernel/touch.config`](../kernel/touch.config), built by you, release number +100 | you rebuild it for every kernel update |
+| `1` | the same recipe plus [`kernel/touch.config`](../kernel/touch.config) and [`kernel/fixes/`](../kernel/fixes), built by you. Nura's `-r2` becomes `-r12x`, where x is `KERNEL_REV` in [`pins`](../pins) | you rebuild it for every kernel update |
 
 A newer Nura kernel with the same setting replaces your touch build unless it is pinned.
 `./dev.sh status` warns when `TOUCH=1` and the kernel is unpinned or has no touchscreen.
@@ -54,7 +58,7 @@ hand for the first boot of a new kernel.
 `deploy` also saves the kernel that runs now to `/var/lib/active1-apks/` on the phone, and stops
 if it cannot. Copy that apk and `/boot/boot.img` to `private/rescue/` on your computer.
 
-For a newer kernel: update both commits in [`pins`](../pins), run `./dev.sh setup` and then
+For a newer kernel: update both commits in [`pins`](../pins), set `KERNEL_REV` to 0, run `./dev.sh setup` and then
 the steps above.
 
 ### Upgrading Nura's kernel (`TOUCH=0`)
@@ -105,8 +109,8 @@ Power the phone from a charger of 2 A or more. A weak supply can make it die in 
 - Without SSH (a broken phone), hold Volume Down + Power to reach fastboot.
 - `restore` logs in with `IMAGE_USER` and `IMAGE_PASS`. Afterwards the passwords and SSH
   host keys are the ones from the backup again.
-- `restore` keeps the new image's own kernel and profile pins, and reinstalls the other
-  packages of the old system.
+- `restore` keeps the new image's own kernel and our packages (profile, display, GPU firmware),
+  and reinstalls the other packages of the old system.
 
 **What a backup holds:** Wi-Fi connections, Tailscale state, SSH host keys, the firewall, the
 package list, accounts with UID 10000 and up, all of `/home` (without `*.log` in `log/` and

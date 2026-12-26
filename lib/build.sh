@@ -102,14 +102,18 @@ sync_touch_kernel() {
 		sed -i "s|^$key=.*|$line|; s|^# $key is not set|$line|" "$KDIR/$KCONF"
 	done <"$HERE/kernel/touch.config"
 	old="$(sed -n 's/^pkgrel=//p' "$KDIR/APKBUILD")"
-	# +100: above every Nura build of the same version, and easy to recognise as ours.
-	sed -i "s/^pkgrel=.*/pkgrel=$((old + 100))/" "$KDIR/APKBUILD"
+	# Above every Nura build of the same version, and easy to recognise as ours: -r2 becomes -r120,
+	# and -r121 with KERNEL_REV=1.
+	case "$KERNEL_REV" in [0-9]) ;; *) die "KERNEL_REV in pins must be 0 to 9" ;; esac
+	sed -i "s/^pkgrel=.*/pkgrel=$((100 + old * 10 + KERNEL_REV))/" "$KDIR/APKBUILD"
 	sed -i "s|^[0-9a-f]\{128\}  $KCONF\$|$(sha512sum "$KDIR/$KCONF" | cut -d' ' -f1)  $KCONF|" "$KDIR/APKBUILD"
-	# Mainline patches that this kernel needs to build with today's Alpine. abuild applies them.
-	for p in "$HERE"/kernel/build-fixes/*.patch; do
+	# build-fixes: mainline patches that this kernel needs to build with today's Alpine.
+	# fixes: patches the phone needs. abuild applies both.
+	for p in "$HERE"/kernel/build-fixes/*.patch "$HERE"/kernel/fixes/*.patch; do
 		[ -f "$p" ] || continue
 		cp "$p" "$KDIR/"
 		p="$(basename "$p")"
+		! grep -q "^	$p\$" "$KDIR/APKBUILD" || die "two kernel patches are called $p"
 		sed -i "/^source=\"/,/^\"/s|^\"\$|\t$p\n\"|; /^sha512sums=\"/,/^\"/s|^\"\$|$(cd "$KDIR" && sha512sum "$p")\n\"|" "$KDIR/APKBUILD"
 	done
 }
@@ -171,10 +175,12 @@ cmd_pkg() { # <package>
 
 cmd_install() { # full image
 	local mode="$DEVICE-$DISPLAY_MODE"
-	local add="$PROFILE,$mode" kv=""
+	local gpu="$DEVICE-gpu-initramfs"
+	local add="$PROFILE,$mode,$gpu" kv=""
 	[ -d "$HERE/packages/$mode" ] || die "DISPLAY_MODE=$DISPLAY_MODE needs packages/$mode"
 	cmd_pkg "$mode"
 	cmd_pkg "$PROFILE"
+	cmd_pkg "$gpu"
 	if [ "$TOUCH" = 1 ]; then
 		kv="$(kver)"
 		if [ ! -f "$WORK/packages/edge/aarch64/$KPKG-$kv.apk" ] && [ -f "$OUT/$KPKG-$kv.apk" ]; then

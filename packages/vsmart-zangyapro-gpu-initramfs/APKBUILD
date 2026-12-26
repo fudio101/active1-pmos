@@ -1,0 +1,28 @@
+# GPU firmware in the initramfs of the Vsmart Active 1. Without it the msm driver, which is in there,
+# logs failed loads of a530_pm4.fw at every boot (docs/porting-notes.md).
+# Own package, because every update of it rebuilds the initramfs and writes the boot slot.
+# Build: ./dev.sh pkg vsmart-zangyapro-gpu-initramfs
+pkgname=vsmart-zangyapro-gpu-initramfs
+pkgver=1
+pkgrel=0
+pkgdesc="Vsmart Active 1: GPU firmware in the initramfs"
+url="https://github.com/fudio101/active1-pmos"
+arch="noarch"
+license="MIT"
+depends="
+	firmware-qcom-adreno-a530
+	firmware-vsmart-zangyapro
+	postmarketos-mkinitfs
+	"
+options="!check"
+source="
+	gpu-firmware.files
+	"
+
+package() {
+	install -Dm644 "$srcdir"/gpu-firmware.files \
+		"$pkgdir"/usr/share/mkinitfs/files/30-$pkgname.files
+}
+sha512sums="
+1679116c8328dd9cb01482fced1f62431c2e6518f9490857338a759a96ea3931f10f479098560fb528c8d8a3fe7a79ad90f96bfb9e4b49a30a8fb609ab7de49c  gpu-firmware.files
+"

@@ -25,9 +25,9 @@ Details per block: [`docs/hardware.md`](docs/hardware.md).
 dev.sh            all commands: ./dev.sh help
 lib/              what dev.sh runs, on your computer and on the phone
 config.example    your settings; the real file is ~/.config/active1/config
-pins              the pmaports and pmbootstrap commits that are built
-kernel/           touch.config (TOUCH=1) and patches that are not merged yet
-packages/         our packages: the Server profile and the headless display package
+pins              the pmaports and pmbootstrap commits that are built, and our kernel build number
+kernel/           touch.config and fixes (TOUCH=1), and patches that are not merged yet
+packages/         our packages: the Server profile, the headless display package, GPU firmware for the initramfs
 vendor-blobs/     the one firmware file that we host ourselves
 scripts/          small helpers
 tools/            readers for the wiki and the kernel mailing lists
