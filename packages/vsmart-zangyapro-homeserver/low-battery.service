@@ -1,5 +1,5 @@
 [Unit]
-Description=Power off before a power cut drains the battery flat (headless server profile)
+Description=Power off before a power cut drains the battery flat (server profile)
 After=sysinit.target
 
 [Service]

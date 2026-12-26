@@ -1,5 +1,5 @@
 [Unit]
-Description=Remember which boot image this boot came from (headless server profile)
+Description=Remember which boot image this boot came from (server profile)
 After=local-fs.target
 
 [Service]

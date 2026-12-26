@@ -1,5 +1,5 @@
 [Unit]
-Description=Hold the battery at a partial charge while plugged in (headless server profile)
+Description=Hold the battery at a partial charge while plugged in (server profile)
 After=sysinit.target
 
 [Service]

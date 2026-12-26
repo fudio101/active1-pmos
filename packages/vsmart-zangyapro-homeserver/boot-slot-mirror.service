@@ -1,5 +1,5 @@
 [Unit]
-Description=Copy a boot image that has proven itself to the other A/B slot (headless server profile)
+Description=Copy a boot image that has proven itself to the other A/B slot (server profile)
 After=vsmart-zangyapro-homeserver-boot-slot-record.service
 
 [Service]

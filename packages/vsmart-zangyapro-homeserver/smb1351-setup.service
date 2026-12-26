@@ -1,5 +1,5 @@
 [Unit]
-Description=Configure the SMB1351 parallel charger like stock (headless server profile)
+Description=Configure the SMB1351 parallel charger like stock (server profile)
 After=sysinit.target
 # Started from udev on charger changes; never let a burst lock it out.
 StartLimitIntervalSec=0

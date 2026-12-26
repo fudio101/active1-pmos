@@ -1,0 +1,33 @@
+# Display mode "headless" for the Vsmart Active 1: the panel stays dark. Exactly one package that
+# provides vsmart-zangyapro-display is installed at a time (docs/kiosk.md).
+# Build: ./dev.sh pkg vsmart-zangyapro-headless
+pkgname=vsmart-zangyapro-headless
+pkgver=1
+pkgrel=0
+pkgdesc="Vsmart Active 1 display mode: dark panel"
+url="https://github.com/fudio101/active1-pmos"
+arch="noarch"
+license="MIT"
+# The version makes the display packages exclude each other. Every one of them provides =1.
+provides="vsmart-zangyapro-display=1"
+provider_priority=100
+options="!check"
+source="
+	console-blank
+	console-blank.service
+	"
+
+package() {
+	local sd="$pkgdir"/usr/lib/systemd/system
+
+	# Blank the panel (DPMS off + backlight off) after 1 min of console idle. Nothing else
+	# sets a blank timeout once the tty1 getty is gone. A key press on the VT wakes it.
+	install -Dm755 "$srcdir"/console-blank "$pkgdir"/usr/libexec/$pkgname/console-blank
+	install -Dm644 "$srcdir"/console-blank.service "$sd"/$pkgname-console-blank.service
+	mkdir -p "$sd"/multi-user.target.wants
+	ln -s ../$pkgname-console-blank.service "$sd"/multi-user.target.wants/
+}
+sha512sums="
+cf39bab2196ac8fe56d168bc519954db7b742b8cefa2fddf65f1a6304d42eddd45fa1f9009287fab96af0836728df0c4955683f857e8518b1d14f03665e7f754  console-blank
+c2ea94581d32ed1491160f461ecf2df09e6c1f9fe69f1a18cde961854ede6262b96b66514a319bbf25d136dfbec27ee7aa73bc731e084c508d9a16226c7a8340  console-blank.service
+"
