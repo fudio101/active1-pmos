@@ -1,0 +1,35 @@
+# Personal settings for dev.sh and the Claude Code skills. Never committed.
+#
+#   mkdir -p ~/.config/active1 && cp config.example ~/.config/active1/config && chmod 600 ~/.config/active1/config
+#
+# The file is plain shell: KEY="value", no spaces around "=".
+
+# ---- This checkout ----
+# Skills used from another repo run dev.sh from here.
+REPO="$HOME/active1-pmos"
+
+# ---- The phone ----
+PHONE_SSH="vsmart-zangyapro"        # alias in ~/.ssh/config, or user@host (key login)
+PHONE_SUDO_PASS=""                  # your sudo password on the phone; empty = sudo needs none
+MAINTAINER="me"                     # name shown in the phone's lock
+PHONE_USB_IP="172.16.42.1"          # fixed address of the phone's USB network
+
+# ---- Image ----
+TOUCH=0                             # 1 = own kernel build with the touchscreen driver, 0 = Nura's kernel
+DISPLAY_MODE="headless"             # package that owns the panel: vsmart-zangyapro-<mode>
+TIMEZONE="GMT"                      # e.g. Asia/Ho_Chi_Minh
+EXTRA_PACKAGES="none"               # comma separated, e.g. tailscale,docker,docker-cli-compose
+# First user of a new image (UID 10000). One value per phone, the same for every maintainer:
+# restore expects this account to have the UID it had before.
+IMAGE_USER="user"
+IMAGE_PASS="147147"                 # only for a fresh image; change it on the phone after the first login
+SSH_KEYS_GLOB=""                    # public keys to put into the image, e.g. ~/.config/active1/keys/*.pub
+
+# ---- Build machine ----
+ORB_MACHINE=""                      # macOS only: OrbStack Linux machine that builds, e.g. pmb
+BUILD_DIR=""                        # empty = ~/active1-build on the build machine; dev.sh owns this folder
+
+# ---- fastboot ----
+FASTBOOT=""                         # empty = fastboot (WSL: fastboot.exe) from PATH or platform-tools/
+FASTBOOT_FLAGS=""                   # WSL, if a large flash stalls: "-S 20M"
+FLASH_STAGE=""                      # WSL only: folder Windows can read, e.g. /mnt/c/active1-flash
