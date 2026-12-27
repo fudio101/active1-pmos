@@ -1,0 +1,27 @@
+[Unit]
+Description=Display mode panel: show the pictures a computer serves
+After=network-online.target tailscaled.service systemd-udev-trigger.service
+Wants=network-online.target
+# The address stays on the phone (docs/panel.md). Without it there is nothing to show.
+ConditionPathExists=/home/vpanel/panel.url
+
+[Service]
+User=vpanel
+Group=vpanel
+SupplementaryGroups=video
+ExecStart=/usr/bin/python3 /usr/libexec/vsmart-zangyapro-panel/panel.py
+Restart=always
+RestartSec=10
+RuntimeDirectory=vsmart-zangyapro-panel
+RuntimeDirectoryMode=0755
+# The server's other work comes first: this dies before it does.
+MemoryHigh=96M
+MemoryMax=160M
+OOMScoreAdjust=500
+Nice=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+
+# No [Install]: the package enables it with its own multi-user.target.wants symlink in /usr/lib.

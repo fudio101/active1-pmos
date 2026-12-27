@@ -1,0 +1,189 @@
+#!/usr/bin/python3
+"""Display mode "panel": show the pictures a computer serves, full screen, view only.
+
+The computer renders the whole screen and serves it as PNG at one address (docs/panel.md). This
+program only asks for the newest picture and draws it, so the phone runs no browser. The panel is
+dark until a picture arrives, and goes dark again when the computer answers 204 (turned off there)
+or has not answered for DARK_AFTER seconds (computer off, asleep, or no network).
+"""
+import io
+import json
+import os
+import signal
+import sys
+import time
+import urllib.error
+import urllib.request
+
+os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+import pygame  # noqa: E402
+
+URL_FILE = os.environ.get("PANEL_URL_FILE", "/home/vpanel/panel.url")
+STATUS_FILE = os.environ.get("PANEL_STATUS", "/run/vsmart-zangyapro-panel/status")
+BACKLIGHT = os.environ.get("PANEL_BACKLIGHT", "/sys/class/backlight/backlight")
+FB = "/dev/fb0"
+LIT_EVERY = 3   # seconds between requests while lit
+DARK_EVERY = 5  # ... while dark
+DARK_AFTER = 15 # seconds without an answer before the panel goes dark
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def read_url():
+    """First line of the address file that is not empty or a comment."""
+    with open(URL_FILE, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#"):
+                return line
+    raise SystemExit(f"no address in {URL_FILE}")
+
+
+def write(path, value):
+    try:
+        with open(path, "w", encoding="ascii") as f:
+            f.write(str(value))
+        return True
+    except OSError as e:
+        log(f"cannot write {path}: {e}")
+        return False
+
+
+def set_light(on):
+    # bl_power: 0 = on, 4 = powered down (FB_BLANK_POWERDOWN). The udev rule lets group video write it.
+    write(f"{BACKLIGHT}/bl_power", 0 if on else 4)
+
+
+class KmsScreen:
+    """Draw through SDL's KMS/DRM driver (the normal way)."""
+
+    def __init__(self):
+        os.environ["SDL_VIDEODRIVER"] = "kmsdrm"
+        pygame.display.init()
+        self.surface = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+        pygame.mouse.set_visible(False)
+        self.size = self.surface.get_size()
+
+    def show(self, img):
+        self.surface.blit(img, (0, 0))
+        pygame.display.flip()
+
+    def pump(self):
+        pygame.event.pump()
+
+
+class FbScreen:
+    """Fallback: write 32-bit pixels straight into the framebuffer device."""
+
+    def __init__(self):
+        base = "/sys/class/graphics/fb0"
+        bpp = int(open(f"{base}/bits_per_pixel").read())
+        if bpp != 32:
+            raise RuntimeError(f"framebuffer has {bpp} bits per pixel, only 32 is handled")
+        self.stride = int(open(f"{base}/stride").read())
+        # virtual_size holds two pages (1080,4320); the visible mode is in `modes`, e.g. "U:1080x2160p-0".
+        mode = open(f"{base}/modes").readline().split(":")[-1]
+        w, h = mode.split("p")[0].split("x")
+        self.size = (int(w), int(h))
+        write(f"{base}/blank", 0)
+        self.fb = open(FB, "r+b", buffering=0)
+
+    def show(self, img):
+        raw = pygame.image.tobytes(img, "BGRA")
+        w, h = self.size
+        row = w * 4
+        self.fb.seek(0)
+        if row == self.stride:
+            self.fb.write(raw)
+        else:
+            for y in range(h):
+                self.fb.seek(y * self.stride)
+                self.fb.write(raw[y * row:(y + 1) * row])
+
+    def pump(self):
+        pass
+
+
+def open_screen():
+    try:
+        return KmsScreen()
+    except Exception as e:  # noqa: BLE001 - any SDL failure means: try the framebuffer
+        log(f"KMS/DRM not available ({e}); using {FB}")
+        pygame.display.quit()
+        return FbScreen()
+
+
+def fit(img, size):
+    """Rotate a landscape picture for a portrait panel (and back), then scale to the panel."""
+    w, h = size
+    if (img.get_width() > img.get_height()) != (w > h):
+        img = pygame.transform.rotate(img, 90)
+    if img.get_size() != (w, h):
+        img = pygame.transform.smoothscale(img, (w, h))
+    return img
+
+
+def fetch(url, etag):
+    """Returns (status, body or None, etag). status 0 = no answer."""
+    req = urllib.request.Request(url, headers={"User-Agent": "vsmart-panel"})
+    if etag:
+        req.add_header("If-None-Match", etag)
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            body = r.read() if r.status == 200 else None
+            return r.status, body, r.headers.get("ETag")
+    except urllib.error.HTTPError as e:
+        return e.code, None, etag
+    except (urllib.error.URLError, OSError):
+        return 0, None, etag
+
+
+def main():
+    url = read_url()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    pygame.init()
+    screen = open_screen()
+    black = pygame.Surface(screen.size)
+    screen.show(black)
+    set_light(False)
+    log(f"panel {screen.size[0]}x{screen.size[1]}, asking {url.split('?')[0]}")
+
+    lit, etag, last_answer, frames = False, None, 0.0, 0
+    status = {}
+    try:
+        while True:
+            screen.pump()
+            code, body, new_etag = fetch(url, etag)
+            now = time.time()
+            if code in (200, 304, 503):
+                last_answer = now
+            if code == 200 and body:
+                try:
+                    img = fit(pygame.image.load(io.BytesIO(body), "frame.png"), screen.size)
+                    screen.show(img)
+                    etag, frames = new_etag, frames + 1
+                    if not lit:
+                        set_light(True)
+                        lit = True
+                        log("lit")
+                except pygame.error as e:
+                    log(f"bad picture: {e}")
+            go_dark = code in (204, 403, 404) or (now - last_answer > DARK_AFTER)
+            if lit and go_dark:
+                screen.show(black)
+                set_light(False)
+                lit, etag = False, None
+                log(f"dark (answer {code})")
+            if code in (403, 404) and status.get("code") != code:
+                log(f"the computer refused the address ({code}); check {URL_FILE}")
+            status = {"lit": lit, "code": code, "frames": frames, "last_answer": int(last_answer), "at": int(now)}
+            write(STATUS_FILE, json.dumps(status))
+            time.sleep(LIT_EVERY if lit else DARK_EVERY)
+    finally:
+        set_light(False)
+
+
+if __name__ == "__main__":
+    main()

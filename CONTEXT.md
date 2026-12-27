@@ -27,7 +27,7 @@ mode (battery care, boot-slot copy). It holds only policy. Hardware fixes belong
 _Avoid_: tweaks, hacks, config script
 
 **Display mode**:
-What the panel is for on a given install: Headless or Kiosk, never both. Switching mode does not
+What the panel is for on a given install: Headless, Kiosk or Panel, only one at a time. Switching mode does not
 need a reflash.
 _Avoid_: UI, desktop
 
@@ -37,6 +37,10 @@ The Display mode where the panel stays dark and offers no login.
 **Kiosk**:
 The Display mode where the panel shows one full-screen web page that people can touch. Planned: the
 repo leaves room for it, but does not provide it yet.
+
+**Panel**:
+The Display mode where the panel shows pictures that a computer serves, view only, and is dark
+whenever that computer does not answer (`docs/panel.md`).
 
 **Stopgap**:
 A Hardware fix carried in the Server profile only until the upstream fix ships in a packaged

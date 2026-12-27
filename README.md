@@ -86,6 +86,7 @@ The skills are `setup`, `deploy-app`, `operate`, `build` and `flash`.
 | [Cheat sheet](docs/cheatsheet.md) | commands on the phone, the Server profile |
 | [For app developers](docs/device.md) | what your app can expect from the phone |
 | [Kiosk](docs/kiosk.md) | the planned display mode (not built) |
+| [Panel](docs/panel.md) | display mode that shows a computer's pictures, view only |
 | [Hardware](docs/hardware.md), [porting notes](docs/porting-notes.md), [SMB1351](docs/smb1351/README.md) | technical knowledge |
 | [Decisions](docs/adr/) | why things are this way |
 

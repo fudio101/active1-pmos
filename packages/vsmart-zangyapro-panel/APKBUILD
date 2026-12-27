@@ -1,0 +1,37 @@
+# Display mode "panel" for the Vsmart Active 1: the panel shows the pictures a computer serves,
+# full screen and view only, and stays dark otherwise (docs/panel.md). Exactly one package that
+# provides vsmart-zangyapro-display is installed at a time (docs/kiosk.md).
+# Build: ./dev.sh pkg vsmart-zangyapro-panel
+pkgname=vsmart-zangyapro-panel
+pkgver=1
+pkgrel=0
+pkgdesc="Vsmart Active 1 display mode: show a computer's pictures"
+url="https://github.com/fudio101/active1-pmos"
+arch="noarch"
+license="MIT"
+depends="python3 py3-pygame"
+# The version makes the display packages exclude each other. Every one of them provides =1.
+provides="vsmart-zangyapro-display=1"
+provider_priority=10
+install="$pkgname.pre-install"
+options="!check"
+source="
+	panel.py
+	vsmart-zangyapro-panel.rules
+	vsmart-zangyapro-panel.service
+	"
+
+package() {
+	local sd="$pkgdir"/usr/lib/systemd/system
+
+	install -Dm755 "$srcdir"/panel.py "$pkgdir"/usr/libexec/$pkgname/panel.py
+	install -Dm644 "$srcdir"/$pkgname.rules "$pkgdir"/usr/lib/udev/rules.d/90-$pkgname.rules
+	install -Dm644 "$srcdir"/$pkgname.service "$sd"/$pkgname.service
+	mkdir -p "$sd"/multi-user.target.wants
+	ln -s ../$pkgname.service "$sd"/multi-user.target.wants/
+}
+sha512sums="
+03d0798985c5073281564a98e7568894382f8f8389c182236c21f27ed0ac26b534215ca713679678361933c064bec458cd43e46c5d66416d1a935326147170e0  panel.py
+7b65b7ac8519d805483892fec2d28de1a3317c839c43112c09f5c32b8376fb31c10b12aff587436f8ff10f0d0cb1c50137d7c863e3ce7c6099753178ea45a3f1  vsmart-zangyapro-panel.rules
+e64d340deab0c1029ddf456c23d6e9bffc3c571626b8dee009aa7bfae660e79e1229bf26ec24b13d4a380a6f9f458ac79d60f86260e7de1f5da87600184cc5c6  vsmart-zangyapro-panel.service
+"
