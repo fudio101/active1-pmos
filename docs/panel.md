@@ -9,7 +9,7 @@ a Kiosk). Its parts:
 | | |
 |---|---|
 | `/usr/libexec/vsmart-zangyapro-panel/panel.py` | fetches and draws the pictures (python3, py3-pygame) |
-| `vsmart-zangyapro-panel.service` | runs it as the system user `vpanel` (group `video`), `MemoryMax=160M`, `OOMScoreAdjust=500` |
+| `vsmart-zangyapro-panel.service` | runs it as the system user `vpanel` (group `video`), `MemoryMax=192M`, `OOMScoreAdjust=500` |
 | `90-vsmart-zangyapro-panel.rules` | lets group `video` write the backlight's `bl_power`/`brightness` and `fb0/blank` |
 | `/home/vpanel/panel.url` | **the address, on the phone only** (root:vpanel, 0640). The unit does not start without it |
 

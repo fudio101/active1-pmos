@@ -143,7 +143,7 @@ def fetch(url, etag):
 def main():
     url = read_url()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    pygame.init()
+    # Only the display: pygame.init() would also start audio (and try to spawn pulseaudio).
     screen = open_screen()
     black = pygame.Surface(screen.size)
     screen.show(black)

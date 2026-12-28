@@ -9,7 +9,7 @@ picture every few seconds and draws it with KMS/DRM (or the framebuffer). Decide
   dashboard it costs several hundred MB of memory and steady CPU next to the server's other work.
 - **A native dashboard on the phone** (pygame drawing the widgets itself): light, but every new card is
   Python code, and the look is far behind what HTML and CSS give.
-- **The computer renders, the phone shows pictures** (chosen): the phone needs tens of MB and almost no
+- **The computer renders, the phone shows pictures** (chosen): the phone needs about 50 MB and almost no
   CPU, the look is made with HTML on the computer, and the phone holds no logic about what is shown.
 
 ## Consequences
