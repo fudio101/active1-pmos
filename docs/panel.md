@@ -26,7 +26,13 @@ One address, asked with `GET` every 3 s while lit and every 5 s while dark:
 | `403`, `404` | dark, and logs that the address was refused |
 | no answer for 15 s | dark (computer off, asleep, no network) |
 
-Any program can serve this. PC Monitor (a Windows widget) does it on its Tailscale address.
+Each request also carries the phone's own numbers in the header `X-Phone-Stats`, compact JSON under
+1 KB, read from `/proc` and `/sys` without privileges: `bat`, `charging`, `plugged`, `bat_temp`, `cpu_temp`
+(hottest `cpu*` thermal zone), `cpu` (%), `mem_used`/`mem_total`, `disk_used`/`disk_total` (bytes),
+`uptime` (s), `load`. A server may ignore it.
+
+Any program can serve this. PC Monitor (a Windows widget) does it on its Tailscale address, renders a
+landscape picture (the phone turns it), and shows the phone's numbers in a card of their own.
 
 ## Try it without a package build
 

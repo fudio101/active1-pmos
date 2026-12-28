@@ -2,10 +2,13 @@
 """Display mode "panel": show the pictures a computer serves, full screen, view only.
 
 The computer renders the whole screen and serves it as PNG at one address (docs/panel.md). This
-program only asks for the newest picture and draws it, so the phone runs no browser. The panel is
+program only asks for the newest picture and draws it, so the phone runs no browser. Each request
+carries the phone's own numbers (battery, temperatures, CPU, memory, disk, uptime) in the header
+X-Phone-Stats, so the computer can show them too. The panel is
 dark until a picture arrives, and goes dark again when the computer answers 204 (turned off there)
 or has not answered for DARK_AFTER seconds (computer off, asleep, or no network).
 """
+import glob
 import io
 import json
 import os
@@ -39,6 +42,67 @@ def read_url():
             if line and not line.startswith("#"):
                 return line
     raise SystemExit(f"no address in {URL_FILE}")
+
+
+def read(path):
+    try:
+        with open(path, encoding="ascii") as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+class Stats:
+    """The phone's own numbers, read from /proc and /sys (no privileges needed)."""
+
+    def __init__(self):
+        self.prev_cpu = None
+
+    def cpu_percent(self):
+        with open("/proc/stat", encoding="ascii") as f:
+            v = [int(x) for x in f.readline().split()[1:9]]
+        idle, total = v[3] + v[4], sum(v)
+        prev, self.prev_cpu = self.prev_cpu, (idle, total)
+        if not prev or total == prev[1]:
+            return None
+        return round(100 * (1 - (idle - prev[0]) / (total - prev[1])), 1)
+
+    def collect(self):
+        s = {}
+        for d in glob.glob("/sys/class/power_supply/*"):
+            kind = read(f"{d}/type")
+            if kind == "Battery":
+                cap, temp = read(f"{d}/capacity"), read(f"{d}/temp")
+                if cap and cap.isdigit():
+                    s["bat"] = int(cap)
+                if temp and temp.lstrip("-").isdigit():
+                    s["bat_temp"] = int(temp) / 10
+                s["charging"] = read(f"{d}/status") == "Charging"
+            elif read(f"{d}/online") == "1":
+                s["plugged"] = True
+        temps = []
+        for z in glob.glob("/sys/class/thermal/thermal_zone*"):
+            t = read(f"{z}/temp")
+            if (read(f"{z}/type") or "").startswith("cpu") and t and t.isdigit():
+                temps.append(int(t) / 1000)
+        if temps:
+            s["cpu_temp"] = round(max(temps), 1)
+        cpu = self.cpu_percent()
+        if cpu is not None:
+            s["cpu"] = cpu
+        mem = {}
+        with open("/proc/meminfo", encoding="ascii") as f:
+            for line in f:
+                k, v = line.split(":", 1)
+                mem[k] = int(v.split()[0]) * 1024
+        if "MemTotal" in mem and "MemAvailable" in mem:
+            s["mem_total"], s["mem_used"] = mem["MemTotal"], mem["MemTotal"] - mem["MemAvailable"]
+        fs = os.statvfs("/")
+        s["disk_total"] = fs.f_blocks * fs.f_frsize
+        s["disk_used"] = (fs.f_blocks - fs.f_bfree) * fs.f_frsize
+        s["uptime"] = int(float(read("/proc/uptime").split()[0]))
+        s["load"] = float(read("/proc/loadavg").split()[0])
+        return json.dumps(s, separators=(",", ":"))
 
 
 def write(path, value):
@@ -125,9 +189,9 @@ def fit(img, size):
     return img
 
 
-def fetch(url, etag):
+def fetch(url, etag, stats):
     """Returns (status, body or None, etag). status 0 = no answer."""
-    req = urllib.request.Request(url, headers={"User-Agent": "vsmart-panel"})
+    req = urllib.request.Request(url, headers={"User-Agent": "vsmart-panel", "X-Phone-Stats": stats})
     if etag:
         req.add_header("If-None-Match", etag)
     try:
@@ -151,11 +215,18 @@ def main():
     log(f"panel {screen.size[0]}x{screen.size[1]}, asking {url.split('?')[0]}")
 
     lit, etag, last_answer, frames = False, None, 0.0, 0
+    stats = Stats()
+    stats.collect()  # first CPU sample
     status = {}
     try:
         while True:
             screen.pump()
-            code, body, new_etag = fetch(url, etag)
+            try:
+                report = stats.collect()
+            except (OSError, ValueError) as e:
+                log(f"cannot read the phone's numbers: {e}")
+                report = "{}"
+            code, body, new_etag = fetch(url, etag, report)
             now = time.time()
             if code in (200, 304, 503):
                 last_answer = now
