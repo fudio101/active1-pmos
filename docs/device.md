@@ -12,7 +12,10 @@ Things that do not change from day to day. For the current state run `./dev.sh s
 - No CPU frequency scaling: the cores stay at the clocks the bootloader set (about 0.6 and
   1.4 GHz), so heavy builds are slow. Build large things elsewhere.
 - Wi-Fi and Bluetooth. No audio, no camera, no mobile network.
-- The screen is dark in Headless mode. A [kiosk](kiosk.md) is planned, not built.
+- About 40 to 42 °C when idle, because of the fixed clocks. A lit screen adds to it; the
+  [panel](panel.md#heat-and-battery) keeps its backlight low.
+- The screen is dark in Headless mode. In [Panel](panel.md) mode it shows a computer's pictures,
+  view only. A [kiosk](kiosk.md) is planned, not built.
 
 ## Power
 

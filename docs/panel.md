@@ -9,17 +9,17 @@ a Kiosk). Its parts:
 | | |
 |---|---|
 | `/usr/libexec/vsmart-zangyapro-panel/panel.py` | fetches and draws the pictures (python3, py3-pygame) |
-| `vsmart-zangyapro-panel.service` | runs it as the system user `vpanel` (group `video`), `MemoryMax=192M`, `OOMScoreAdjust=500` |
+| `vsmart-zangyapro-panel.service` | runs it as the system user `vpanel` (group `video`), `MemoryMax=192M`, `OOMScoreAdjust=500`, brightness [settings](#heat-and-battery) |
 | `90-vsmart-zangyapro-panel.rules` | lets group `video` write the backlight's `bl_power`/`brightness` and `fb0/blank` |
 | `/home/vpanel/panel.url` | **the address, on the phone only** (root:vpanel, 0640). The unit does not start without it |
 
 ## What the computer must serve
 
-One address, asked with `GET` every 3 s while lit and every 5 s while dark:
+One address, asked with `GET` every 3 s while lit (`PANEL_EVERY`) and every 5 s while dark:
 
 | Answer | The phone |
 |---|---|
-| `200` with `image/png` (and an `ETag`) | draws it, rotated if landscape, scaled to 1080x2160; backlight on |
+| `200` with `image/png` (and an `ETag`) | draws it, rotated if landscape, scaled to 1080x2160; backlight on at `PANEL_BRIGHTNESS` |
 | `304` (it sends `If-None-Match`) | keeps the picture |
 | `503` | keeps whatever it shows (the computer is starting) |
 | `204` | dark at once (turned off on the computer) |
@@ -45,14 +45,46 @@ ssh -t <phone> 'sudo sh ~/panel-try/panel-try.sh remove'
 ```
 
 It installs under `/usr/local` and `/etc`, so remove it before installing the package. Headless stays
-installed meanwhile; its console blanking does not get in the way.
+installed meanwhile; its console blanking does not get in the way. Delete the folder afterwards:
+`panel.url` holds the address with its key.
+
+`sudo` asks for a password, so run these in a real terminal. Claude Code's `!` prefix has no terminal,
+and `sudo` stops with "A terminal is required to authenticate".
+
+## Heat and battery
+
+Measured on the phone (2026-12-28), with the panel lit and a new picture every 3 seconds:
+
+| Step | Time per picture |
+| --- | --- |
+| fetch, about 130 KB over Tailscale | about 270 ms, mostly waiting |
+| PNG decode, 2160x1080 | about 90 ms |
+| rotate for the portrait panel | about 45 ms |
+
+That is about 7 % of one core, under 1 % of the whole chip. The program costs little; the lit
+backlight costs more. The service therefore sets it low, and lower at night:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PANEL_BRIGHTNESS` | 35 | percent of the maximum while lit |
+| `PANEL_NIGHT` | 22-6 | night hours, local time; empty for none |
+| `PANEL_NIGHT_BRIGHTNESS` | 8 | percent during the night hours |
+| `PANEL_EVERY` | 3 | seconds between requests while lit |
+
+Change them with `systemctl edit vsmart-zangyapro-panel` (an `[Service]` block with
+`Environment=...` lines), then restart the service. The panel is dark whenever the computer is off,
+so the backlight is only on while somebody can look at it.
 
 ## Look at it
 
 ```sh
 ./dev.sh ssh 'cat /run/vsmart-zangyapro-panel/status'          # {"lit": true, "code": 200, "frames": ...}
 ./dev.sh ssh 'journalctl -u vsmart-zangyapro-panel -n 30'
+./dev.sh ssh 'cat /sys/class/backlight/backlight/brightness'   # of 4095; 1433 = 35 %
 ```
+
+The journal shows `Couldn't open /dev/input/event*: Permission denied` at start: SDL looks for
+keyboards and touch, which a view-only panel does not need. Harmless.
 
 ## Install the package
 
@@ -62,5 +94,7 @@ installed meanwhile; its console blanking does not get in the way.
 ./dev.sh deploy --yes --del vsmart-zangyapro-headless build-output/vsmart-zangyapro-panel-<version>.apk
 ```
 
-`python3` and `py3-pygame` come from the network on first install. Going back works as in
+`python3` and `py3-pygame` come from the network on first install. That `apk add` can also upgrade
+`python3` itself (3.14 to 3.15 in December 2026), which other people's Python programs on the phone
+may notice: say so when you ask for the OK. Going back works as in
 [kiosk.md](kiosk.md#go-back-to-headless).

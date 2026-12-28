@@ -29,7 +29,8 @@ cat /etc/apk/world          # what was installed on purpose
 ## Server profile
 
 Package [`vsmart-zangyapro-homeserver`](../packages/vsmart-zangyapro-homeserver/APKBUILD) plus
-one display package, [`vsmart-zangyapro-headless`](../packages/vsmart-zangyapro-headless/APKBUILD).
+one display package: [`vsmart-zangyapro-headless`](../packages/vsmart-zangyapro-headless/APKBUILD) or
+[`vsmart-zangyapro-panel`](panel.md).
 Unit names start with the package name, for example
 `vsmart-zangyapro-homeserver-charge-limit`.
 
@@ -39,6 +40,7 @@ Unit names start with the package name, for example
 | `low-battery` | on battery, powers off cleanly at 5 % or below 3.40 V; the phone boots again when power returns | `LOWBAT_PCT`, `LOWBAT_MV`, `LOWBAT_INTERVAL` |
 | `boot-slot-record`, `boot-slot-mirror` | copy a good boot image to the other [slot](flashing.md#ab-slots-and-rescue) | |
 | `console-blank` (in the headless package) | turns the panel off after 1 minute | |
+| `vsmart-zangyapro-panel` (the panel package) | shows a computer's pictures, dark when it does not answer | `PANEL_BRIGHTNESS`, `PANEL_NIGHT`, `PANEL_NIGHT_BRIGHTNESS`, `PANEL_EVERY` ([panel.md](panel.md#heat-and-battery)) |
 
 The base package also starts Bluetooth, keeps the Wi-Fi MAC stable and masks `getty@tty1`.
 

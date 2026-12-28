@@ -17,7 +17,7 @@ device tree was the starting point.
 | USB device | works | NCM network gadget, phone `172.16.42.1` |
 | USB OTG (host) | never tested | |
 | SD card | never tested | enabled in the device tree |
-| Panel | works | DJN HX83112A, 1080x2160, `card0-DSI-1`, compatible `djn,a1-hx83112a`; reset gpio53, vddio L11A, LAB/IBB 5.4 V, backlight `pm660l_wled` |
+| Panel | works | DJN HX83112A, 1080x2160, `card0-DSI-1`, compatible `djn,a1-hx83112a`; reset gpio53, vddio L11A, LAB/IBB 5.4 V, backlight `pm660l_wled` (0 to 4095) |
 | Touch | works with `TOUCH=1` | Himax HX83112A, i2c-0 at `0x48`, irq gpio67, reset gpio66, product id `0x83112a` |
 | GPU | works | Adreno 512 (freedreno FD512) |
 | Video decode | H.264 works | Venus; other formats not tried |

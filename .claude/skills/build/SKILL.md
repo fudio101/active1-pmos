@@ -1,6 +1,6 @@
 ---
 name: build
-description: Change and build the Vsmart Active 1's own system (vsmart-zangyapro) - touch kernel, kernel options and patches, the homeserver or a kiosk display package, update to a newer Nura kernel - and install the result on the running phone over SSH.
+description: Change and build the Vsmart Active 1's own system (vsmart-zangyapro) - touch kernel, kernel options and patches, the homeserver or a display package (headless, panel, kiosk), update to a newer Nura kernel - and install the result on the running phone over SSH.
 ---
 
 # Build for the Active 1 and install over SSH
@@ -10,7 +10,7 @@ Installing over SSH keeps everything on the phone, so it is the normal way. Flas
 
 ## Where things live
 
-- `packages/<name>/`: our packages. A panel UI is its own package: read `docs/kiosk.md` before starting one.
+- `packages/<name>/`: our packages. A display mode is its own package: read `docs/kiosk.md` (the contract) before starting one; `docs/panel.md` is one built that way.
 - `kernel/touch.config`: options added to Nura's kernel when `TOUCH=1`. `kernel/fixes/`: patches the phone needs, applied when `TOUCH=1`.
   `kernel/patches/`: not applied, waiting for upstream.
 - `pins`: the tested pmaports and pmbootstrap commits, and `KERNEL_REV`, our kernel build number. `dev.sh` owns the build folder and throws away edits made there.

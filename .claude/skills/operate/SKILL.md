@@ -48,8 +48,15 @@ battery during a power cut and starts again when power returns. Report which it 
 
 ## Battery
 
-`charge-limit` holds the battery between 70 and 80 %, so "Not charging" at 80 % is healthy. Change the limits with a systemd drop-in for
+`charge-limit` holds the battery between 70 and 80 %, so "Not charging" at 80 % is healthy. Below 70 % and still "Discharging", with
+`online` 0 on every charger in `/sys/class/power_supply`: the phone gets no power. Tell the user to check the cable and charger; on battery
+it powers off at 5 %. Change the limits with a systemd drop-in for
 `vsmart-zangyapro-homeserver-charge-limit.service` (variables in the unit file).
+
+## Heat
+
+About 40 to 42 °C idle is normal: there is no CPU frequency scaling. Look at the busiest processes and the panel's backlight before
+anything else; the Panel's brightness settings are in `docs/panel.md`. Other people's containers stay as they are unless their owner agrees.
 
 ## Accounts
 
