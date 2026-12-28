@@ -4,8 +4,8 @@
 # Build: ./dev.sh pkg vsmart-zangyapro-homeserver
 pkgname=vsmart-zangyapro-homeserver
 pkgver=1
-pkgrel=15
-pkgdesc="Vsmart Active 1 server profile: battery care and boot-slot copy"
+pkgrel=16
+pkgdesc="Vsmart Active 1 server profile: battery care, power-efficient cores and boot-slot copy"
 url="https://github.com/fudio101/active1-pmos"
 arch="noarch"
 license="MIT"
@@ -22,6 +22,8 @@ source="
 	boot-slot-record.service
 	charge-limit
 	charge-limit.service
+	little-cores
+	little-cores.service
 	low-battery
 	low-battery.service
 	nm-wifi-mac.conf
@@ -46,6 +48,13 @@ package() {
 	install -Dm755 "$srcdir"/low-battery "$pkgdir"/usr/libexec/$pkgname/low-battery
 	install -Dm644 "$srcdir"/low-battery.service "$sd"/$pkgname-low-battery.service
 	ln -s ../$pkgname-low-battery.service "$sd"/multi-user.target.wants/
+
+	# Everyday work on the power-efficient cores (lowest cpu_capacity), all cores while tasks
+	# wait for a CPU: there is no CPU frequency scaling, so the fast cluster would otherwise
+	# wake for small jobs. Uses cgroup cpusets on system.slice and user.slice.
+	install -Dm755 "$srcdir"/little-cores "$pkgdir"/usr/libexec/$pkgname/little-cores
+	install -Dm644 "$srcdir"/little-cores.service "$sd"/$pkgname-little-cores.service
+	ln -s ../$pkgname-little-cores.service "$sd"/multi-user.target.wants/
 
 	# Keep the serial-derived WiFi MAC from bootmac, so DHCP reservations survive reinstalls.
 	install -Dm644 "$srcdir"/nm-wifi-mac.conf \
@@ -77,6 +86,8 @@ sha512sums="
 3c9851a43efe7e7fbaa71e595f347136ff9d23beb44f766017db36e7852683a7ef41008e001cd2bb84bad1fe7d451659eff75569611deffb0bc9627d582a814a  boot-slot-record.service
 4ccc84f388f836a913d77ba053d236660119f67d2467eacafc5b873037f0ad76229fc14ec23d69945516952ae2a33925e25151158579ea96614c56a9a15d9009  charge-limit
 76217576c34ec0bfcf5e48faa41ccb0192d5cbb6e50da111d85848612907c7edb396af44459c71aca181275a2161aa8c5e312b04016e7efba82c4f2b0e8480a7  charge-limit.service
+efe8d233cd90d99f1895cce2a6c71339dcc837fadc9da927b1200c04fdbfba6ecba30c0e1071fec9c6f751520063af6175a8008fdf4cceb53368ef51cfc21200  little-cores
+e9daf2dd15556bdd257c946976f3c33c78dde14f04824b1e0f8f1338f1ede7be4d0aa636ef9e983456ef5425e13d2c373225c629cde84715d5e7840233e5b4b4  little-cores.service
 8498504944b779d956f7da8ab7916dfc9401d100780ddac84caf7dbe2bc389099b69b5802fbf838609dc075e50850aa163ea5aae16dc42c265b0846912d68f6b  low-battery
 999810bfa18335458fff4af7cad2ecc9d9566e23f3a75d12a1bea69d0d76ad6d348304c32ab029cf44de2d6c9f12249345ddb185cbb9cb4229545508dda7d243  low-battery.service
 f1a001de09672f1ea68cd4e11970ec1374e26071ebfb1a34edbf9babadd406e3465620ed06cdae53e567ecf073b690f77b75728d94d32c52ac54447f6a00a169  nm-wifi-mac.conf

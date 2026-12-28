@@ -56,7 +56,8 @@ it powers off at 5 %. Change the limits with a systemd drop-in for
 ## Heat
 
 About 40 to 42 °C idle is normal: there is no CPU frequency scaling. Look at the busiest processes and the panel's backlight before
-anything else; the Panel's brightness settings are in `docs/panel.md`. Other people's containers stay as they are unless their owner agrees.
+anything else; the Panel's brightness settings are in `docs/panel.md`. `little-cores` (Server profile) keeps everyday work on
+CPUs 0 and 5-7; `journalctl -u vsmart-zangyapro-homeserver-little-cores` shows when it opened all cores. Other people's containers stay as they are unless their owner agrees.
 
 ## Accounts
 

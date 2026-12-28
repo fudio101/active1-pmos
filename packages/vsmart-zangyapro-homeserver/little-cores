@@ -1,0 +1,74 @@
+#!/bin/sh
+# Keep everyday work on the power-efficient cores, so the fast cluster can stay in its deepest
+# sleep, and open all cores while tasks wait for a CPU. There is no CPU frequency scaling, so this
+# is the one lever the scheduler does not pull by itself.
+#
+# It sets AllowedCPUs (cgroup cpuset) on system.slice and user.slice: every service, Docker
+# container and login. The kernel's own threads and interrupts are not moved. Measured
+# (2026-12-28): busy time on the fast cores fell from 2-7 % to under 0.5 %, their cluster's deepest
+# sleep rose from about 92 to 96 %; at the bootloader's clocks both kinds of core run a Python loop
+# about as fast, so nothing got slower.
+#
+# Widen: CPU pressure ("some avg10" in /proc/pressure/cpu, the share of the last 10 s that tasks
+# waited for a CPU) at or above WIDEN %. Narrow again after HOLD seconds at or below NARROW %.
+LITTLE="${CORES_LITTLE:-auto}"   # auto (lowest cpu_capacity), a list such as 0,5-7, or off
+WIDEN="${CORES_WIDEN:-20}"
+NARROW="${CORES_NARROW:-5}"
+HOLD="${CORES_HOLD:-60}"
+INTERVAL="${CORES_INTERVAL:-5}"
+SLICES="system.slice user.slice"
+PSI=/proc/pressure/cpu
+
+# allow <cpu list>: an empty list means all cores.
+allow() {
+	for s in $SLICES; do
+		systemctl set-property --runtime "$s" "AllowedCPUs=$1" || return 1
+	done
+}
+
+if [ "$1" = "--reset" ]; then
+	allow ""
+	exit 0
+fi
+
+# little_cores: the CPUs with the lowest cpu_capacity, e.g. "0,5,6,7"; nothing if all are alike.
+little_cores() {
+	for c in /sys/devices/system/cpu/cpu[0-9]*; do
+		[ -r "$c/cpu_capacity" ] && echo "${c##*/cpu} $(cat "$c/cpu_capacity")"
+	done | awk '{ n[NR] = $1; v[NR] = $2; if (NR == 1 || $2 < min) min = $2; if ($2 > max) max = $2 }
+		END { if (NR == 0 || min == max) exit; s = ""
+			for (i = 1; i <= NR; i++) if (v[i] == min) s = s (s == "" ? "" : ",") n[i]
+			print s }'
+}
+
+[ "$LITTLE" = auto ] && LITTLE=$(little_cores)
+if [ "$LITTLE" = off ] || [ -z "$LITTLE" ] || [ ! -r "$PSI" ]; then
+	allow ""
+	echo "little-cores: all cores (CORES_LITTLE=${CORES_LITTLE:-auto}, no core list or no $PSI)"
+	exit 0
+fi
+
+trap 'allow ""; echo "little-cores: stopped, all cores"; exit 0' TERM INT
+allow "$LITTLE" || exit 1
+echo "little-cores: everyday work on CPUs $LITTLE; all cores at $WIDEN % CPU pressure"
+wide=0
+calm=0
+while :; do
+	sleep "$INTERVAL" &
+	wait $!
+	p=$(sed -n 's/^some avg10=\([0-9]*\).*/\1/p' "$PSI")
+	[ -n "$p" ] || continue
+	if [ "$wide" = 0 ]; then
+		if [ "$p" -ge "$WIDEN" ] && allow ""; then
+			wide=1
+			calm=0
+			echo "little-cores: CPU pressure $p %, all cores"
+		fi
+	else
+		if [ "$p" -le "$NARROW" ]; then calm=$((calm + INTERVAL)); else calm=0; fi
+		if [ "$calm" -ge "$HOLD" ] && allow "$LITTLE"; then
+			wide=0
+			echo "little-cores: calm for $HOLD s, CPUs $LITTLE"
+		fi
+	fi
+done

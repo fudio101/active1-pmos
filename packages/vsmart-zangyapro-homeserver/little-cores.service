@@ -1,0 +1,19 @@
+[Unit]
+Description=Keep everyday work on the power-efficient cores (server profile)
+After=sysinit.target
+
+[Service]
+Type=simple
+# Override with a drop-in, e.g. Environment=CORES_LITTLE=off
+# CORES_LITTLE: auto (the cores with the lowest cpu_capacity), a list such as 0,5-7, or off.
+# All cores while tasks wait for a CPU CORES_WIDEN % of the last 10 s; back after CORES_HOLD
+# seconds at or below CORES_NARROW %.
+Environment=CORES_LITTLE=auto CORES_WIDEN=20 CORES_NARROW=5 CORES_HOLD=60 CORES_INTERVAL=5
+ExecStart=/usr/libexec/vsmart-zangyapro-homeserver/little-cores
+# Never leave the cores narrowed when the script is not running
+ExecStopPost=/usr/libexec/vsmart-zangyapro-homeserver/little-cores --reset
+Restart=on-failure
+RestartSec=30
+
+# No [Install]: the package enables it with its own multi-user.target.wants symlink
+# in /usr/lib, so it is "static" and starts on every boot without any enable step.
