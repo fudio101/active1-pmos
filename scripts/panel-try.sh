@@ -1,7 +1,7 @@
 #!/bin/sh
 # Try display mode "panel" (docs/panel.md) without building its package. Run as root on the phone,
 # from a folder that holds packages/vsmart-zangyapro-panel/*, lib/remote/lock.sh and, for install,
-# panel.url (the address; it stays on the phone):
+# panel.url (the address; it stays on the phone; not needed again once installed):
 #   sudo sh panel-try.sh install     # installs under /usr/local and /etc, no reboot
 #   sudo sh panel-try.sh remove      # takes it away again (keeps the user and python3/py3-pygame)
 # Headless stays installed meanwhile; its console blanking does not disturb the panel. Remove the
@@ -20,7 +20,7 @@ trap 'sh ./lock.sh release "$who"' EXIT
 
 case "${1:-}" in
 install)
-	[ -s panel.url ] || { echo "panel.url is missing" >&2; exit 1; }
+	[ -s panel.url ] || [ -s /home/vpanel/panel.url ] || { echo "panel.url is missing" >&2; exit 1; }
 	apk add python3 py3-pygame
 	sh ./vsmart-zangyapro-panel.pre-install
 	install -Dm755 panel.py "$lib/panel.py"
@@ -28,10 +28,11 @@ install)
 	mkdir -p "$(dirname "$wants")"
 	ln -sf "$unit" "$wants"
 	install -Dm644 vsmart-zangyapro-panel.rules "$rules"
-	install -m640 -o root -g vpanel panel.url /home/vpanel/panel.url
+	[ ! -s panel.url ] || install -m640 -o root -g vpanel panel.url /home/vpanel/panel.url
 	udevadm control --reload
 	udevadm trigger --action=add --subsystem-match=backlight
 	udevadm trigger --action=add --subsystem-match=graphics
+	udevadm trigger --action=add --subsystem-match=iio
 	systemctl daemon-reload
 	systemctl restart vsmart-zangyapro-panel
 	sleep 3

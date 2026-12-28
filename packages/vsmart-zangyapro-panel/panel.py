@@ -12,7 +12,9 @@ import glob
 import io
 import json
 import os
+import select
 import signal
+import struct
 import sys
 import time
 import urllib.error
@@ -41,6 +43,8 @@ DARK_AFTER = 15 # seconds without an answer before the panel goes dark
 BRIGHTNESS = env_int("PANEL_BRIGHTNESS", 35)              # percent of the maximum
 NIGHT = os.environ.get("PANEL_NIGHT", "")                 # "22-6": night hours, local time
 NIGHT_BRIGHTNESS = env_int("PANEL_NIGHT_BRIGHTNESS", 8)   # percent, during NIGHT
+ROTATE = os.environ.get("PANEL_ROTATE", "auto")           # auto (accelerometer), right or left
+ROTATE_EVERY = 1  # seconds between looks at the accelerometer while lit
 
 
 def log(msg):
@@ -170,6 +174,92 @@ class Brightness:
             self.value = value
 
 
+class Tilt:
+    """Which side is up, from the accelerometer, so a landscape picture is the right way round.
+
+    "right" means the top of the phone points right (picture turned 90 degrees counterclockwise),
+    "left" the other way. Upright or flat changes nothing. The sensor runs at about 200 Hz whatever
+    it is asked, so each look switches it on for WINDOW seconds and off again, only while lit.
+    """
+
+    WINDOW = 0.25
+    NEED = 6.0  # m/s^2 along the long side, about 40 degrees from upright
+
+    def __init__(self):
+        self.turn = -90 if ROTATE == "left" else 90
+        self.dir, self.pending = None, None
+        if ROTATE != "auto":
+            return
+        for d in sorted(glob.glob("/sys/bus/iio/devices/iio:device*")):
+            if (read(f"{d}/name") or "").endswith("-accel"):
+                self.dir = d
+        if not self.dir:
+            log("no accelerometer; the picture stays turned right")
+            return
+        try:
+            self.scale = float(read(f"{self.dir}/in_accel_scale"))
+            self.matrix = [[float(v) for v in row.split(",")]
+                           for row in read(f"{self.dir}/in_mount_matrix").split(";")]
+            self.dev = "/dev/" + os.path.basename(self.dir)
+            os.close(os.open(self.dev, os.O_RDONLY | os.O_NONBLOCK))
+            ok = write(f"{self.dir}/buffer0/enable", 0)
+            for p in glob.glob(f"{self.dir}/scan_elements/*_en"):
+                ok = write(p, 1 if "_accel_" in p else 0) and ok
+            if not (ok and write(f"{self.dir}/buffer0/length", 64)):
+                raise OSError("cannot set it up")
+        except (OSError, ValueError, TypeError, AttributeError) as e:
+            log(f"accelerometer not usable ({e}); the picture stays turned right")
+            self.dir = None
+
+    def look(self):
+        """'right', 'left', or None (upright, flat, moving, no samples)."""
+        sums, n = [0, 0, 0], 0
+        fd = os.open(self.dev, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            if not write(f"{self.dir}/buffer0/enable", 1):
+                raise OSError("cannot switch it on")
+            end = time.monotonic() + self.WINDOW
+            while (left := end - time.monotonic()) > 0:
+                if not select.select([fd], [], [], left)[0]:
+                    continue
+                data = os.read(fd, 12 * 64)
+                for k in range(0, len(data) - 11, 12):
+                    for i, v in enumerate(struct.unpack_from("<3i", data, k)):
+                        sums[i] += v
+                    n += 1
+        finally:
+            write(f"{self.dir}/buffer0/enable", 0)
+            os.close(fd)
+        if not n:
+            return None
+        raw = [v / n * self.scale for v in sums]
+        x, y = (sum(m * r for m, r in zip(row, raw)) for row in self.matrix[:2])
+        if abs(x) < self.NEED or abs(x) < 2 * abs(y):
+            return None
+        return "right" if x < 0 else "left"
+
+    def update(self):
+        """Look once. True when the turn changed; two looks in a row must agree."""
+        if not self.dir:
+            return False
+        try:
+            side = self.look()
+        except OSError as e:
+            log(f"accelerometer failed ({e}); the picture stays as it is")
+            self.dir = None
+            return False
+        turn = {"right": 90, "left": -90}.get(side)
+        if turn is None or turn == self.turn:
+            self.pending = None
+            return False
+        if self.pending != turn:
+            self.pending = turn
+            return False
+        self.turn, self.pending = turn, None
+        log(f"turned {side}")
+        return True
+
+
 def set_light(on):
     # bl_power: 0 = on, 4 = powered down (FB_BLANK_POWERDOWN). The udev rule lets group video write it.
     write(f"{BACKLIGHT}/bl_power", 0 if on else 4)
@@ -234,11 +324,11 @@ def open_screen():
         return FbScreen()
 
 
-def fit(img, size):
-    """Rotate a landscape picture for a portrait panel (and back), then scale to the panel."""
+def fit(img, size, turn=90):
+    """Turn a landscape picture for a portrait panel (and back), then scale to the panel."""
     w, h = size
     if (img.get_width() > img.get_height()) != (w > h):
-        img = pygame.transform.rotate(img, 90)
+        img = pygame.transform.rotate(img, turn)
     if img.get_size() != (w, h):
         img = pygame.transform.smoothscale(img, (w, h))
     return img
@@ -269,7 +359,8 @@ def main():
     set_light(False)
     log(f"panel {screen.size[0]}x{screen.size[1]}, asking {url.split('?')[0]}")
 
-    lit, etag, last_answer, frames = False, None, 0.0, 0
+    lit, etag, last_answer, frames, picture = False, None, 0.0, 0, None
+    tilt = Tilt()
     stats = Stats()
     stats.collect()  # first CPU sample
     status = {}
@@ -288,8 +379,8 @@ def main():
                 last_answer = now
             if code == 200 and body:
                 try:
-                    img = fit(pygame.image.load(io.BytesIO(body), "frame.png"), screen.size)
-                    screen.show(img)
+                    picture = pygame.image.load(io.BytesIO(body), "frame.png")
+                    screen.show(fit(picture, screen.size, tilt.turn))
                     etag, frames = new_etag, frames + 1
                     brightness.update()
                     if not lit:
@@ -302,13 +393,18 @@ def main():
             if lit and go_dark:
                 screen.show(black)
                 set_light(False)
-                lit, etag = False, None
+                lit, etag, picture = False, None, None
                 log(f"dark (answer {code})")
             if code in (403, 404) and status.get("code") != code:
                 log(f"the computer refused the address ({code}); check {URL_FILE}")
             status = {"lit": lit, "code": code, "frames": frames, "last_answer": int(last_answer), "at": int(now)}
             write(STATUS_FILE, json.dumps(status))
-            time.sleep(LIT_EVERY if lit else DARK_EVERY)
+            next_ask = time.monotonic() + (LIT_EVERY if lit else DARK_EVERY)
+            while lit and tilt.dir and next_ask - time.monotonic() > ROTATE_EVERY:
+                if tilt.update() and picture is not None:
+                    screen.show(fit(picture, screen.size, tilt.turn))
+                time.sleep(ROTATE_EVERY)
+            time.sleep(max(0, next_ask - time.monotonic()))
     finally:
         set_light(False)
 

@@ -1,3 +1,5 @@
-# Display mode "panel": let group video switch the backlight and the framebuffer blank.
+# Display mode "panel": let group video switch the backlight and the framebuffer blank, and read the
+# accelerometer (its buffer, switched on for a moment per look) to turn the picture.
 ACTION=="add", SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys%p/bl_power /sys%p/brightness", RUN+="/bin/chmod g+w /sys%p/bl_power /sys%p/brightness"
 ACTION=="add", SUBSYSTEM=="graphics", KERNEL=="fb0", RUN+="/bin/chgrp video /sys%p/blank", RUN+="/bin/chmod g+w /sys%p/blank"
+ACTION=="add", SUBSYSTEM=="iio", ATTR{name}=="qcom-smgr-accel", GROUP="video", MODE="0640", RUN+="/bin/sh -c 'cd /sys%p && chgrp video buffer0/enable buffer0/length scan_elements/in_*_en && chmod g+w buffer0/enable buffer0/length scan_elements/in_*_en'"
