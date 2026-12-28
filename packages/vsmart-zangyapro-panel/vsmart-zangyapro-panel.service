@@ -12,6 +12,8 @@ SupplementaryGroups=video
 ExecStart=/usr/bin/python3 /usr/libexec/vsmart-zangyapro-panel/panel.py
 # No sound, no shader cache in the read-only home, one BLAS thread (py3-pygame pulls in numpy).
 Environment=XDG_RUNTIME_DIR=/run/vsmart-zangyapro-panel SDL_AUDIODRIVER=dummy MESA_SHADER_CACHE_DISABLE=true OPENBLAS_NUM_THREADS=1
+# Brightness in percent; the backlight is most of the panel's power. PANEL_NIGHT is local time.
+Environment=PANEL_BRIGHTNESS=35 PANEL_NIGHT=22-6 PANEL_NIGHT_BRIGHTNESS=8 PANEL_EVERY=3
 Restart=always
 RestartSec=10
 RuntimeDirectory=vsmart-zangyapro-panel

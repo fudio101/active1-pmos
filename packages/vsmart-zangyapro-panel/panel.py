@@ -25,9 +25,22 @@ URL_FILE = os.environ.get("PANEL_URL_FILE", "/home/vpanel/panel.url")
 STATUS_FILE = os.environ.get("PANEL_STATUS", "/run/vsmart-zangyapro-panel/status")
 BACKLIGHT = os.environ.get("PANEL_BACKLIGHT", "/sys/class/backlight/backlight")
 FB = "/dev/fb0"
-LIT_EVERY = 3   # seconds between requests while lit
+
+
+def env_int(name, default):
+    try:
+        return int(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
+LIT_EVERY = max(1, env_int("PANEL_EVERY", 3))  # seconds between requests while lit
 DARK_EVERY = 5  # ... while dark
 DARK_AFTER = 15 # seconds without an answer before the panel goes dark
+# The backlight is most of what a lit panel costs in heat and battery, so it stays low.
+BRIGHTNESS = env_int("PANEL_BRIGHTNESS", 35)              # percent of the maximum
+NIGHT = os.environ.get("PANEL_NIGHT", "")                 # "22-6": night hours, local time
+NIGHT_BRIGHTNESS = env_int("PANEL_NIGHT_BRIGHTNESS", 8)   # percent, during NIGHT
 
 
 def log(msg):
@@ -113,6 +126,48 @@ def write(path, value):
     except OSError as e:
         log(f"cannot write {path}: {e}")
         return False
+
+
+def night_hours(spec):
+    """ "22-6" -> (22, 6). None when empty or not two different hours 0..23."""
+    try:
+        start, end = (int(x) for x in spec.split("-"))
+    except ValueError:
+        return None
+    if start == end or not (0 <= start < 24 and 0 <= end < 24):
+        return None
+    return start, end
+
+
+def is_night(hours, hour):
+    if not hours:
+        return False
+    start, end = hours
+    return start <= hour < end if start < end else hour >= start or hour < end
+
+
+def level(maximum, percent):
+    """Backlight value for a percentage, never 0 (0 can switch some panels off)."""
+    return max(1, round(maximum * min(100, max(1, percent)) / 100))
+
+
+class Brightness:
+    """Day and night brightness. Writes only when the value changes."""
+
+    def __init__(self):
+        self.max = int(read(f"{BACKLIGHT}/max_brightness") or 0)
+        self.night = night_hours(NIGHT)
+        self.value = None
+        if NIGHT and not self.night:
+            log(f"PANEL_NIGHT={NIGHT!r} is not like 22-6; no night brightness")
+
+    def update(self):
+        if not self.max:
+            return
+        night = is_night(self.night, time.localtime().tm_hour)
+        value = level(self.max, NIGHT_BRIGHTNESS if night else BRIGHTNESS)
+        if value != self.value and write(f"{BACKLIGHT}/brightness", value):
+            self.value = value
 
 
 def set_light(on):
@@ -218,6 +273,7 @@ def main():
     stats = Stats()
     stats.collect()  # first CPU sample
     status = {}
+    brightness = Brightness()
     try:
         while True:
             screen.pump()
@@ -235,6 +291,7 @@ def main():
                     img = fit(pygame.image.load(io.BytesIO(body), "frame.png"), screen.size)
                     screen.show(img)
                     etag, frames = new_etag, frames + 1
+                    brightness.update()
                     if not lit:
                         set_light(True)
                         lit = True
