@@ -25,13 +25,15 @@ package() {
 	local sd="$pkgdir"/usr/lib/systemd/system
 
 	install -Dm755 "$srcdir"/panel.py "$pkgdir"/usr/libexec/$pkgname/panel.py
-	install -Dm644 "$srcdir"/$pkgname.rules "$pkgdir"/usr/lib/udev/rules.d/90-$pkgname.rules
+	# In /etc, not /usr/lib/udev: a change there makes mkinitfs rebuild and flash the boot image, and
+	# switching the display mode must not touch the boot slot.
+	install -Dm644 "$srcdir"/$pkgname.rules "$pkgdir"/etc/udev/rules.d/90-$pkgname.rules
 	install -Dm644 "$srcdir"/$pkgname.service "$sd"/$pkgname.service
 	mkdir -p "$sd"/multi-user.target.wants
 	ln -s ../$pkgname.service "$sd"/multi-user.target.wants/
 }
 sha512sums="
-3e9791e72a604a60f28d7b659ed57643942ecef5f382160b089f86f5fa3393ff37acf703af0ced2d9c37a98f2f20781db08accb50a92106c735ab463094364c2  panel.py
-21c8f86b522e6915be1960a804bdcbb260115df1fca372701d2ed827cef5ab52312bcb5e1035fa2f32da98d38894626d96dea3e80d43a9b63cb42ae6a845b09b  vsmart-zangyapro-panel.rules
+e5b30c5a56e83e2652bafb3ca93ae0ebaf9cafca6e6c80bb21d9a0547645cd69dfe5411f63cf49855736b6a776b174f54f0a95930796cfa251ab112b2aee8bdf  panel.py
+8b2d5d6ce1a042d79ad41cfd6cd08ef3b95641a64b2d157a399e78bb3f4089f806d8177165059e2e8096c23c6190aa082b71b0b3937e6be16270e4e93d862b7a  vsmart-zangyapro-panel.rules
 82e5155ca3eb0ddfc108e095941dd79bb7862389859cd52b0b53e4f6e8ca7534a8bddaf58801ef5ea97c9e1c2b0a9bd397136deaeff519794ba6f09a373e2a27  vsmart-zangyapro-panel.service
 "

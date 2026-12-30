@@ -27,7 +27,6 @@ import pygame  # noqa: E402
 URL_FILE = os.environ.get("PANEL_URL_FILE", "/home/vpanel/panel.url")
 STATUS_FILE = os.environ.get("PANEL_STATUS", "/run/vsmart-zangyapro-panel/status")
 BACKLIGHT = os.environ.get("PANEL_BACKLIGHT", "/sys/class/backlight/backlight")
-FB = "/dev/fb0"
 
 
 def env_int(name, default):
@@ -291,8 +290,8 @@ class Light:
             self.on = on
 
 
-class KmsScreen:
-    """Draw through SDL's KMS/DRM driver (the normal way)."""
+class Screen:
+    """Draw through SDL's KMS/DRM driver. If that fails, systemd starts the program again."""
 
     def __init__(self):
         os.environ["SDL_VIDEODRIVER"] = "kmsdrm"
@@ -309,53 +308,16 @@ class KmsScreen:
         pygame.event.pump()
 
 
-class FbScreen:
-    """Fallback: write 32-bit pixels straight into the framebuffer device."""
-
-    def __init__(self):
-        base = "/sys/class/graphics/fb0"
-        bpp = int(open(f"{base}/bits_per_pixel").read())
-        if bpp != 32:
-            raise RuntimeError(f"framebuffer has {bpp} bits per pixel, only 32 is handled")
-        self.stride = int(open(f"{base}/stride").read())
-        # virtual_size holds two pages (1080,4320); the visible mode is in `modes`, e.g. "U:1080x2160p-0".
-        mode = open(f"{base}/modes").readline().split(":")[-1]
-        w, h = mode.split("p")[0].split("x")
-        self.size = (int(w), int(h))
-        write(f"{base}/blank", 0)
-        self.fb = open(FB, "r+b", buffering=0)
-
-    def show(self, img):
-        raw = pygame.image.tobytes(img, "BGRA")
-        w, h = self.size
-        row = w * 4
-        self.fb.seek(0)
-        if row == self.stride:
-            self.fb.write(raw)
-        else:
-            for y in range(h):
-                self.fb.seek(y * self.stride)
-                self.fb.write(raw[y * row:(y + 1) * row])
-
-    def pump(self):
-        pass
-
-
-def open_screen():
-    try:
-        return KmsScreen()
-    except Exception as e:  # noqa: BLE001 - any SDL failure means: try the framebuffer
-        log(f"KMS/DRM not available ({e}); using {FB}")
-        pygame.display.quit()
-        return FbScreen()
-
-
 def fit(img, size, turn=90):
     """Turn a landscape picture for a portrait panel (and back), then scale to the panel."""
     w, h = size
     if (img.get_width() > img.get_height()) != (w > h):
         img = pygame.transform.rotate(img, turn)
     if img.get_size() != (w, h):
+        if img.get_bitsize() < 24:  # grey or palette PNG: smoothscale only takes 24 and 32 bits
+            full = pygame.Surface(img.get_size(), 0, 32)
+            full.blit(img, (0, 0))
+            img = full
         img = pygame.transform.smoothscale(img, (w, h))
     return img
 
@@ -383,7 +345,7 @@ def main():
     light = Light()
     light.set(False)  # first of all: nothing else darkens the panel in this display mode
     # Only the display: pygame.init() would also start audio (and try to spawn pulseaudio).
-    screen = open_screen()
+    screen = Screen()
     black = pygame.Surface(screen.size)
     screen.show(black)
     log(f"panel {screen.size[0]}x{screen.size[1]}")
