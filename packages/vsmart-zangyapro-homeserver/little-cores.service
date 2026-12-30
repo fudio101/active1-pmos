@@ -1,0 +1,28 @@
+[Unit]
+Description=Keep everyday work on the power-efficient cores (server profile)
+After=sysinit.target
+
+[Service]
+Type=simple
+# Override with a drop-in, e.g. Environment=CORES_LITTLE=off
+# CORES_LITTLE: auto (the cores with the lowest cpu_capacity), a list such as 0,5-7, or off.
+# All cores when tasks wait for a CPU CORES_PRESSURE % of the last 10 s while the CPU time used is at
+# least CORES_BUSY % of what the small cores can give. Back after CORES_HOLD seconds (up to
+# CORES_HOLD_MAX if they had to open again soon) below CORES_CALM % of the same. Keep CORES_CALM
+# well below CORES_BUSY: that gap keeps a steady load from switching back and forth.
+Environment=CORES_LITTLE=auto CORES_PRESSURE=20 CORES_BUSY=80 CORES_CALM=60
+Environment=CORES_HOLD=60 CORES_HOLD_MAX=300 CORES_INTERVAL=5
+Environment="CORES_SLICES=system.slice user.slice"
+ExecStart=/usr/libexec/vsmart-zangyapro-homeserver/little-cores
+# The one way back to all cores, after a stop, a crash and SIGKILL alike. Not in the script, so it
+# also works when the package was removed while the service ran.
+ExecStopPost=/bin/sh -c 'for s in $$CORES_SLICES; do systemctl set-property --runtime "$$s" AllowedCPUs=; done'
+Restart=on-failure
+RestartSec=30
+# 2: wrong settings or no usable input. Trying again would not help
+RestartPreventExitStatus=2
+# Let the kernel join the wake-ups with others that are due anyway
+TimerSlackNSec=1s
+
+# No [Install]: the package enables it with its own multi-user.target.wants symlink
+# in /usr/lib, so it is "static" and starts on every boot without any enable step.

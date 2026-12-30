@@ -36,6 +36,7 @@ Unit names start with the package name, for example
 | Unit | What it does | Settings |
 |---|---|---|
 | `charge-limit` | holds the battery at 70-80 % on a charger; above 85 % it drains to 80 % (only with the [charger driver](smb1351/README.md)). "Not charging" at 80 % is normal | `CHARGE_STOP`, `CHARGE_START`, `CHARGE_INTERVAL`, `CHARGE_DRAIN_MARGIN` (0 = never drain) |
+| `little-cores` | everyday work on the power-efficient cores (CPUs 0 and 5-7); all cores under real load, back after a calm minute | `CORES_LITTLE` (`auto`, a list, `off`), `CORES_PRESSURE`, `CORES_BUSY`, `CORES_CALM`, `CORES_HOLD`, `CORES_HOLD_MAX`, `CORES_INTERVAL` |
 | `low-battery` | on battery, powers off cleanly at 5 % or below 3.40 V; the phone boots again when power returns | `LOWBAT_PCT`, `LOWBAT_MV`, `LOWBAT_INTERVAL` |
 | `boot-slot-record`, `boot-slot-mirror` | copy a good boot image to the other [slot](flashing.md#ab-slots-and-rescue) | |
 | `console-blank` (in the headless package) | turns the panel off after 1 minute | |

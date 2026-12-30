@@ -51,6 +51,12 @@ battery during a power cut and starts again when power returns. Report which it 
 `charge-limit` holds the battery between 70 and 80 %, so "Not charging" at 80 % is healthy. Change the limits with a systemd drop-in for
 `vsmart-zangyapro-homeserver-charge-limit.service` (variables in the unit file).
 
+## Cores
+
+`little-cores` (Server profile) keeps everyday work on CPUs 0 and 5-7 and opens all cores under load. A program that sees four CPUs, or
+a load that stays on four: `journalctl -u vsmart-zangyapro-homeserver-little-cores` shows when it opened and closed them.
+`systemctl stop` on that unit opens all cores until the next boot.
+
 ## Accounts
 
 New person: `useradd -m -u <next UID above 10000> -U -s /bin/ash -G wheel,docker <name>`, their public key in

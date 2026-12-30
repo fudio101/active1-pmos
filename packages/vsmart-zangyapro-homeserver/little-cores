@@ -1,0 +1,136 @@
+#!/bin/sh
+# Keep everyday work on the power-efficient cores, so the fast cluster can stay in its deepest
+# sleep, and open all cores for real load. There is no CPU frequency scaling and no energy model,
+# so the scheduler has no preference for the small cores and no setting gives it one.
+#
+# It sets AllowedCPUs (cgroup cpuset) on system.slice and user.slice: every service, Docker
+# container and login. The kernel's own threads and interrupts are not moved.
+#
+# "Use" is the CPU time spent on all cores since the last look, in % of what the small cores can
+# give: 4 busy loops on 4 small cores are 100 %, 8 on all cores 200 %.
+# Open:   tasks wait for a CPU (pressure, "some avg10") AND use is at or above BUSY. Waiting alone
+#         is not enough: a container at its own CPU limit waits too, and more cores do not help it.
+# Narrow: use stayed below CALM for the hold time. Pressure cannot decide this: with all cores open
+#         it is gone, whatever the load, and asking it made the cores switch back and forth.
+# Hold:   HOLD seconds, doubled up to HOLD_MAX each time the cores had to open again less than
+#         HOLD_MAX after narrowing. This limits the switching for loads that come and go.
+#
+# It starts with all cores and ends on anything it does not understand. The unit's ExecStopPost
+# opens the cores after every kind of end, SIGKILL too, so there is no trap here. (Started by hand
+# instead of by the unit, it leaves the cores as they are when it ends.)
+LITTLE="${CORES_LITTLE:-auto}" # auto (lowest cpu_capacity), a list such as 0,5-7, or off
+PRESSURE="${CORES_PRESSURE:-20}"
+BUSY="${CORES_BUSY:-80}"
+CALM="${CORES_CALM:-60}"
+HOLD="${CORES_HOLD:-60}"
+HOLD_MAX="${CORES_HOLD_MAX:-300}"
+INTERVAL="${CORES_INTERVAL:-5}"
+SLICES="${CORES_SLICES:-system.slice user.slice}"
+# For tests away from the phone, with a fake systemctl first in PATH
+PSI="${CORES_PSI:-/proc/pressure/cpu}"
+STAT="${CORES_STAT:-/proc/stat}"
+CPUS="${CORES_CPUS:-/sys/devices/system/cpu}"
+
+say() { echo "little-cores: $*"; }
+
+# die <exit code> <text>: 1 = try again later, 2 = trying again would not help (see the unit)
+die() {
+	say "$2, giving up" >&2
+	exit "$1"
+}
+
+# allow <cpu list>: an empty list means all cores.
+allow() {
+	for s in $SLICES; do
+		systemctl set-property --runtime "$s" "AllowedCPUs=$1" || die 1 "cannot set AllowedCPUs=$1 on $s"
+	done
+}
+
+# find_cores: sets ncpu, and auto to the CPUs with the lowest cpu_capacity (empty if all are alike).
+find_cores() {
+	ncpu=0 auto='' min='' max=0
+	for c in "$CPUS"/cpu[0-9]*; do
+		read -r cap 2>/dev/null <"$c/cpu_capacity" || continue
+		ncpu=$((ncpu + 1))
+		[ "$cap" -le "$max" ] || max=$cap
+		if [ -z "$min" ] || [ "$cap" -lt "$min" ]; then
+			min=$cap auto=${c##*/cpu}
+		elif [ "$cap" = "$min" ]; then
+			auto=$auto,${c##*/cpu}
+		fi
+	done
+	[ "$min" != "$max" ] || auto=''
+}
+
+# count_little: sets nlittle; fails if LITTLE is not a list of CPUs that exist.
+count_little() {
+	nlittle=0
+	case "$LITTLE" in '' | *[!0-9,-]*) return 1 ;; esac
+	for r in $(echo "$LITTLE" | tr , ' '); do
+		case "$r" in -* | *- | *-*-*) return 1 ;; esac
+		[ "${r%-*}" -le "${r#*-}" ] && [ "${r#*-}" -lt "$ncpu" ] || return 1
+		nlittle=$((nlittle + ${r#*-} - ${r%-*} + 1))
+	done
+	[ "$nlittle" -gt 0 ]
+}
+
+# look: sets pressure (whole %) and use since the last look. Shell built-ins only: apart from
+# sleep, no process is started while nothing changes.
+look() {
+	read -r name pressure _ <"$PSI" || return 1
+	pressure=${pressure#avg10=}
+	pressure=${pressure%%.*}
+	case "$name" in some) ;; *) return 1 ;; esac
+	case "$pressure" in '' | *[!0-9]*) return 1 ;; esac
+	read -r name us ni sy id io hi si st _ <"$STAT" || return 1
+	case "$name" in cpu) ;; *) return 1 ;; esac
+	case "$st" in '') return 1 ;; esac
+	case "$us$ni$sy$id$io$hi$si$st" in *[!0-9]*) return 1 ;; esac
+	busy0=$busy total0=$total
+	busy=$((us + ni + sy + hi + si + st))
+	total=$((busy + id + io))
+	[ "$total" -gt "$total0" ] || return 1
+	use=$((100 * ncpu * (busy - busy0) / (nlittle * (total - total0))))
+}
+
+for v in "$PRESSURE" "$BUSY" "$CALM" "$HOLD" "$HOLD_MAX" "$INTERVAL"; do
+	case "$v" in '' | 0* | *[!0-9]*) die 2 "setting '$v' is not a whole number above 0" ;; esac
+done
+[ "$CALM" -lt "$BUSY" ] || die 2 "CORES_CALM must be below CORES_BUSY"
+
+# Start with all cores: a boot gets full width, and a script that keeps failing never narrows.
+allow ""
+find_cores
+[ "$LITTLE" != auto ] || LITTLE=${auto:-off}
+if [ "$LITTLE" = off ]; then
+	say "all cores (switched off, or all cores are alike)"
+	exit 0
+fi
+count_little || die 2 "CORES_LITTLE=$LITTLE is not a list of CPUs"
+busy=0 total=0
+look || die 2 "cannot read $PSI or $STAT"
+say "all cores; CPUs $LITTLE once use is below $CALM % for $HOLD s"
+
+wide=1
+hold=$HOLD
+t=0 # wide: seconds of low use so far; narrow: seconds since narrowing
+while sleep "$INTERVAL"; do
+	look || die 1 "cannot read $PSI or $STAT"
+	t=$((t + INTERVAL))
+	if [ "$wide" = 1 ]; then
+		[ "$use" -lt "$CALM" ] || t=0
+		[ "$t" -ge "$hold" ] || continue
+		allow "$LITTLE"
+		wide=0
+		say "use below $CALM % for $t s, CPUs $LITTLE"
+	else
+		[ "$pressure" -ge "$PRESSURE" ] && [ "$use" -ge "$BUSY" ] || continue
+		allow ""
+		wide=1
+		if [ "$t" -ge "$HOLD_MAX" ]; then hold=$HOLD; else hold=$((hold * 2)); fi
+		[ "$hold" -le "$HOLD_MAX" ] || hold=$HOLD_MAX
+		say "pressure $pressure %, use $use %: all cores, for at least $hold s"
+	fi
+	t=0
+done
+die 1 "sleep failed"

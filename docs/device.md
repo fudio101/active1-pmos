@@ -11,6 +11,12 @@ Things that do not change from day to day. For the current state run `./dev.sh s
 - One filesystem of about 49 GB for `/`, `/home` and Docker.
 - No CPU frequency scaling: the cores stay at the clocks the bootloader set (about 0.6 and
   1.4 GHz), so heavy builds are slow. Build large things elsewhere.
+- Two kinds of core, numbered out of order: CPUs 0 and 5-7 are the power-efficient ones
+  (`cpu_capacity` 640), CPUs 1-4 the fast ones (1024). At these clocks both run about as fast.
+  The Server profile's `little-cores` keeps services, containers and logins on CPUs 0 and 5-7
+  and opens all eight under real load. A program that counts the CPUs when it starts can see four:
+  give thread pools and `make -j` a fixed number. A container pinned to CPUs 1-4 alone runs on the
+  others meanwhile.
 - Wi-Fi and Bluetooth. No audio, no camera, no mobile network.
 - The screen is dark in Headless mode. A [kiosk](kiosk.md) is planned, not built.
 
