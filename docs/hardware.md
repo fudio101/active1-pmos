@@ -10,14 +10,14 @@ device tree was the starting point.
 
 | Block | State | Details |
 |---|---|---|
-| CPU | works, no frequency scaling | 8 cores; the clocks stay as the bootloader set them |
-| Idle power states | works | about 40 °C at idle |
+| CPU | works, no frequency scaling | 8 cores; the clocks stay as the bootloader set them. CPUs 0 and 5-7 are Kryo 260 Silver (part `0x801`, capacity 640), CPUs 1-4 Gold (`0x800`, 1024); about as fast as each other at these clocks |
+| Idle power states | works | about 40 °C at idle. Each core: WFI, then two sleep states; the deepest, `cpu-sleep-<cluster>-1`, is power collapse of that core (about 92 % of the time when idle). The shared L2 caches never sleep: the device tree has no state for it |
 | RAM | works | 3.67 GB usable of 4 GB |
 | eMMC | works | HS400, 58.2 GiB, `mmcblk1`, controller `c0c4000.mmc` |
 | USB device | works | NCM network gadget, phone `172.16.42.1` |
 | USB OTG (host) | never tested | |
 | SD card | never tested | enabled in the device tree |
-| Panel | works | DJN HX83112A, 1080x2160, `card0-DSI-1`, compatible `djn,a1-hx83112a`; reset gpio53, vddio L11A, LAB/IBB 5.4 V, backlight `pm660l_wled` |
+| Panel | works | DJN HX83112A, 1080x2160, `card0-DSI-1`, compatible `djn,a1-hx83112a`; reset gpio53, vddio L11A, LAB/IBB 5.4 V, backlight `pm660l_wled` (0 to 4095) |
 | Touch | works with `TOUCH=1` | Himax HX83112A, i2c-0 at `0x48`, irq gpio67, reset gpio66, product id `0x83112a` |
 | GPU | works | Adreno 512 (freedreno FD512) |
 | Video decode | H.264 works | Venus; other formats not tried |
@@ -27,7 +27,8 @@ device tree was the starting point.
 | Second charger | works | SMB1350/1351 at i2c `0x1d`, [notes](smb1351/README.md) |
 | Audio | does not work | the speaker path (WSA881x on SoundWire) has no mainline support |
 | Modem | never tested | |
-| Camera, GPS, NFC, sensors, vibration, fingerprint | not worked on | |
+| Accelerometer | works | `qcom-smgr-accel` through the sensor hub, buffer only, about 200 Hz; the [panel](panel.md#which-way-up) turns by it. Gyro, magnetometer and proximity are listed next to it, not tried |
+| Camera, GPS, NFC, other sensors, vibration, fingerprint | not worked on | |
 
 Firmware files and where they come from: [`vendor-blobs/`](../vendor-blobs/README.md).
 

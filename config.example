@@ -16,7 +16,7 @@ PHONE_USB_IP="172.16.42.1"          # fixed address of the phone's USB network
 
 # ---- Image ----
 TOUCH=0                             # 1 = own kernel build with the touchscreen driver, 0 = Nura's kernel
-DISPLAY_MODE="headless"             # package that owns the panel: vsmart-zangyapro-<mode>
+DISPLAY_MODE="headless"             # package that owns the panel: vsmart-zangyapro-<mode> (headless, panel)
 TIMEZONE="GMT"                      # e.g. Asia/Ho_Chi_Minh
 EXTRA_PACKAGES="none"               # comma separated, e.g. tailscale,docker,docker-cli-compose
 # First user of a new image (UID 10000). One value per phone, the same for every maintainer:

@@ -15,4 +15,4 @@ packages, touch kernel, build and phone tools, docs, skills. Terms: `CONTEXT.md`
   kernel lists; only a person adds `Signed-off-by`.
 - Work in a branch, open a PR. Tasks are GitHub Issues (`docs/agents/issue-tracker.md`).
 - Learned something the hard way? Put it into the skill or doc that would have saved you, in the same PR.
-- Scripts that run on the phone are POSIX `sh` (BusyBox); `lib/*.sh` must also run on macOS bash 3.2, except `lib/build.sh`.
+- Shell scripts that run on the phone are POSIX `sh` (BusyBox); `lib/*.sh` must also run on macOS bash 3.2, except `lib/build.sh`.

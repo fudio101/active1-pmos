@@ -27,7 +27,7 @@ lib/              what dev.sh runs, on your computer and on the phone
 config.example    your settings; the real file is ~/.config/active1/config
 pins              the pmaports and pmbootstrap commits that are built, and our kernel build number
 kernel/           touch.config and fixes (TOUCH=1), and patches that are not merged yet
-packages/         our packages: the Server profile, the headless display package, GPU firmware for the initramfs
+packages/         our packages: the Server profile, the headless and panel display packages, GPU firmware for the initramfs
 vendor-blobs/     the one firmware file that we host ourselves
 scripts/          small helpers
 tools/            readers for the wiki and the kernel mailing lists
@@ -86,6 +86,7 @@ The skills are `setup`, `deploy-app`, `operate`, `build` and `flash`.
 | [Cheat sheet](docs/cheatsheet.md) | commands on the phone, the Server profile |
 | [For app developers](docs/device.md) | what your app can expect from the phone |
 | [Kiosk](docs/kiosk.md) | the planned display mode (not built) |
+| [Panel](docs/panel.md) | display mode that shows a computer's pictures, view only |
 | [Hardware](docs/hardware.md), [porting notes](docs/porting-notes.md), [SMB1351](docs/smb1351/README.md) | technical knowledge |
 | [Decisions](docs/adr/) | why things are this way |
 

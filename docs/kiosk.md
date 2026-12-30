@@ -1,10 +1,12 @@
 # Kiosk display mode
 
 **Not built.** This repo has no kiosk package. This page is the contract a kiosk package must
-follow, so that it fits the rest without changes to the base package.
+follow, so that it fits the rest without changes to the base package. A view-only screen is built:
+the [Panel](panel.md) mode, which follows the parts of this contract that fit a program without a
+browser or a terminal.
 
 A Kiosk shows one full-screen web page on the panel that people can touch. It replaces the
-Headless mode; a phone has exactly one of the two. Switching needs no flash.
+Headless mode; a phone has exactly one display mode. Switching needs no flash.
 
 ## Contract
 

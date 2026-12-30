@@ -17,7 +17,8 @@ description: First-time setup for working on the Vsmart Active 1 phone (vsmart-z
    `ssh -o BatchMode=yes vsmart-zangyapro true`. No route to the phone means they are not on its Tailscale network yet:
    another maintainer invites them. Done when `DEV lock` prints a line about the phone's lock.
    Then copy the phone's own facts into the config: `IMAGE_USER` is the name in `DEV ssh "getent passwd 10000"` (a restore refuses an image
-   with another name), and `TOUCH` is 1 if `DEV status` shows a touchscreen.
+   with another name), `TOUCH` is 1 if `DEV status` shows a touchscreen, and `DISPLAY_MODE` is `panel` if `DEV status` lists
+   `vsmart-zangyapro-panel`, else `headless`.
 5. **Build machine**, only if they will build: `DEV setup`. The first run downloads for several minutes, so run it in the background.
 6. `DEV status` shows the phone's health. Show it to the user.
 

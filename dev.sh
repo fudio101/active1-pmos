@@ -21,7 +21,7 @@ Phone, read only
   status                health, kernel, touch, packages, containers, lock
   ssh [command]         log in, or run one command
   root <command>        run one command as root (take the lock first if it changes something)
-  screenshot [file]     save what the panel shows (text console or Wayland kiosk)
+  screenshot [file]     save the text console or a Wayland kiosk (not the Panel mode's picture)
   touch-test [seconds]  print touch events while somebody touches the screen
 
 Phone, changes things (these take the lock; flash cannot, take it before the reboot)

@@ -13,6 +13,7 @@ it: use the `build` skill. Needs a person beside the phone, a USB cable (through
 1. **Agree.** The user confirms that the other people on this phone know about it. `DEV lock take "flash"`.
 2. **Image.** `DEV install`, then `DEV export`. Read its output: kernel version, touch module yes or no, `IMAGE_USER`.
    That user must be the name in `DEV ssh "getent passwd 10000"`: with another one, the restore refuses and the phone stays empty.
+   The display mode in the output must be the one on the phone (`vsmart-zangyapro-<mode>` in `DEV status`): a restore keeps the image's.
 3. **Backup.** `DEV backup`, while the phone still runs: in fastboot there is no SSH. Read the `!!` lines to the user; each one is something
    that will not come back. Done when all of them are accepted or fixed.
 4. `DEV reboot fastboot`. `DEV flash` checks for exactly one phone and shows what it would write. With the user's OK: `DEV flash --yes`.

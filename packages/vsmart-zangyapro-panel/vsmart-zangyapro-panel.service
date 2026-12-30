@@ -1,0 +1,33 @@
+[Unit]
+Description=Display mode panel: show the pictures a computer serves
+After=network-online.target tailscaled.service systemd-udev-trigger.service
+Wants=network-online.target
+# It also runs without /home/vpanel/panel.url (docs/panel.md) and then keeps the panel dark:
+# nothing else switches the backlight off in this display mode.
+
+[Service]
+User=vpanel
+Group=vpanel
+SupplementaryGroups=video
+ExecStart=/usr/bin/python3 /usr/libexec/vsmart-zangyapro-panel/panel.py
+# No sound, no shader cache in the read-only home, one BLAS thread (py3-pygame pulls in numpy).
+Environment=XDG_RUNTIME_DIR=/run/vsmart-zangyapro-panel SDL_AUDIODRIVER=dummy MESA_SHADER_CACHE_DISABLE=true OPENBLAS_NUM_THREADS=1
+# Brightness in percent; the backlight is most of the panel's power. PANEL_NIGHT is local time.
+# PANEL_ROTATE: auto (accelerometer), right or left (top of the phone pointing that way).
+Environment=PANEL_BRIGHTNESS=35 PANEL_NIGHT=22-6 PANEL_NIGHT_BRIGHTNESS=8 PANEL_EVERY=3 PANEL_ROTATE=auto
+Restart=always
+RestartSec=10
+RuntimeDirectory=vsmart-zangyapro-panel
+RuntimeDirectoryMode=0755
+# The server's other work comes first: this dies before it does.
+# Measured: about 52 MB resident, cgroup peak 139 MB with page cache (2026-12-30).
+MemoryHigh=128M
+MemoryMax=192M
+OOMScoreAdjust=500
+Nice=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+
+# No [Install]: the package enables it with its own multi-user.target.wants symlink in /usr/lib.

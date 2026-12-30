@@ -1,0 +1,40 @@
+# Display mode "panel" for the Vsmart Active 1: the panel shows the pictures a computer serves,
+# full screen and view only, and stays dark otherwise (docs/panel.md). Exactly one package that
+# provides vsmart-zangyapro-display is installed at a time (docs/kiosk.md).
+# Build: ./dev.sh pkg vsmart-zangyapro-panel
+pkgname=vsmart-zangyapro-panel
+pkgver=1
+pkgrel=0
+pkgdesc="Vsmart Active 1 display mode: show a computer's pictures"
+url="https://github.com/fudio101/active1-pmos"
+arch="noarch"
+license="MIT"
+# SDL opens Mesa's GBM, EGL and GLES at run time, so py3-pygame does not depend on them.
+depends="python3 py3-pygame mesa-dri-gallium mesa-egl"
+# The version makes the display packages exclude each other. Every one of them provides =1.
+provides="vsmart-zangyapro-display=1"
+provider_priority=10
+install="$pkgname.pre-install"
+options="!check"
+source="
+	panel.py
+	vsmart-zangyapro-panel.rules
+	vsmart-zangyapro-panel.service
+	"
+
+package() {
+	local sd="$pkgdir"/usr/lib/systemd/system
+
+	install -Dm755 "$srcdir"/panel.py "$pkgdir"/usr/libexec/$pkgname/panel.py
+	# In /etc, not /usr/lib/udev: a change there makes mkinitfs rebuild and flash the boot image, and
+	# switching the display mode must not touch the boot slot.
+	install -Dm644 "$srcdir"/$pkgname.rules "$pkgdir"/etc/udev/rules.d/90-$pkgname.rules
+	install -Dm644 "$srcdir"/$pkgname.service "$sd"/$pkgname.service
+	mkdir -p "$sd"/multi-user.target.wants
+	ln -s ../$pkgname.service "$sd"/multi-user.target.wants/
+}
+sha512sums="
+cc9166a844de6e913e8402374c136a91802c2daa5d0a8276d7606f479297eb82c043a6b0106527482fce18eaa5213ec11d101ba128402e1b014193181e0e9d49  panel.py
+8b2d5d6ce1a042d79ad41cfd6cd08ef3b95641a64b2d157a399e78bb3f4089f806d8177165059e2e8096c23c6190aa082b71b0b3937e6be16270e4e93d862b7a  vsmart-zangyapro-panel.rules
+82e5155ca3eb0ddfc108e095941dd79bb7862389859cd52b0b53e4f6e8ca7534a8bddaf58801ef5ea97c9e1c2b0a9bd397136deaeff519794ba6f09a373e2a27  vsmart-zangyapro-panel.service
+"

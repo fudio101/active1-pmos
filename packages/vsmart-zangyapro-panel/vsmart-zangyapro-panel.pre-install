@@ -1,0 +1,6 @@
+#!/bin/sh
+# Own unprivileged user for the panel (docs/kiosk.md: never UID 10000, which has sudo and Docker).
+getent group vpanel >/dev/null || addgroup -S vpanel
+getent passwd vpanel >/dev/null || adduser -S -D -h /home/vpanel -s /sbin/nologin -G vpanel -g "display mode panel" vpanel
+addgroup vpanel video 2>/dev/null
+exit 0

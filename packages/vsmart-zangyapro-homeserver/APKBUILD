@@ -1,6 +1,6 @@
 # Server profile for the Vsmart Active 1: policy only. Hardware fixes belong in the kernel, device
 # or firmware packages. The base package is needed in every display mode; exactly one package that
-# provides vsmart-zangyapro-display owns the panel (vsmart-zangyapro-headless, or a kiosk: docs/kiosk.md).
+# provides vsmart-zangyapro-display owns the panel (vsmart-zangyapro-headless or -panel, or a kiosk: docs/kiosk.md).
 # Build: ./dev.sh pkg vsmart-zangyapro-homeserver
 pkgname=vsmart-zangyapro-homeserver
 pkgver=1

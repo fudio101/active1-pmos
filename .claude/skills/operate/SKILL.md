@@ -1,6 +1,6 @@
 ---
 name: operate
-description: Look after the running Vsmart Active 1 phone server (vsmart-zangyapro) - health check, unreachable phone, unexpected reboot, battery and charging, services, package upgrades, user accounts, screenshot, the shared lock.
+description: Look after the running Vsmart Active 1 phone server (vsmart-zangyapro) - health check, unreachable phone, unexpected reboot, battery and charging, heat, the Panel screen (dark, brightness), services, package upgrades, user accounts, screenshot, the shared lock.
 ---
 
 # Operate the Active 1
@@ -48,8 +48,15 @@ battery during a power cut and starts again when power returns. Report which it 
 
 ## Battery
 
-`charge-limit` holds the battery between 70 and 80 %, so "Not charging" at 80 % is healthy. Change the limits with a systemd drop-in for
+`charge-limit` holds the battery between 70 and 80 %, so "Not charging" at 80 % is healthy. Below 70 % and still "Discharging", with
+`online` 0 on every charger in `/sys/class/power_supply`: the phone gets no power. Tell the user to check the cable and charger; on battery
+it powers off at 5 %. Change the limits with a systemd drop-in for
 `vsmart-zangyapro-homeserver-charge-limit.service` (variables in the unit file).
+
+## Heat and the Panel
+
+About 40 to 42 °C idle is normal: there is no CPU frequency scaling. Hotter: look at the busiest processes and, in Panel mode, the backlight.
+Panel dark, too bright or the wrong way up: `docs/panel.md`.
 
 ## Accounts
 
