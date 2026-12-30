@@ -91,6 +91,8 @@ class Stats:
     def collect(self):
         s = {}
         for d in glob.glob("/sys/class/power_supply/*"):
+            if read(f"{d}/scope") == "Device":
+                continue  # the battery of a Bluetooth keyboard or mouse
             kind = read(f"{d}/type")
             if kind == "Battery":
                 cap, temp = read(f"{d}/capacity"), read(f"{d}/temp")
@@ -352,7 +354,7 @@ def main():
 
     lit, etag, last_answer, frames, picture = False, None, 0, 0, None
     dark_at = 0.0  # monotonic, so a clock that is set at boot does not matter
-    url, code = "", None
+    url, code, bad = "", None, None
     tilt = Tilt()
     stats = Stats()
     stats.collect()  # first CPU sample
@@ -378,12 +380,14 @@ def main():
                 try:
                     picture = pygame.image.load(io.BytesIO(body), "frame.png")
                     screen.show(fit(picture, screen.size, tilt.turn))
-                    etag, frames = new_etag, frames + 1
+                    etag, frames, bad = new_etag, frames + 1, None
                     if not lit:
                         lit = True
                         log("lit")
                 except pygame.error as e:
-                    log(f"bad picture: {e}")
+                    if str(e) != bad:
+                        bad = str(e)
+                        log(f"bad picture: {e}")
             if lit and (not url or code in (204, 403, 404) or time.monotonic() > dark_at):
                 screen.show(black)
                 lit, etag, picture = False, None, None

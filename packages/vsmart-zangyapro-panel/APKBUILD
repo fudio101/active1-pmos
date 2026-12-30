@@ -9,7 +9,8 @@ pkgdesc="Vsmart Active 1 display mode: show a computer's pictures"
 url="https://github.com/fudio101/active1-pmos"
 arch="noarch"
 license="MIT"
-depends="python3 py3-pygame"
+# SDL opens Mesa's GBM, EGL and GLES at run time, so py3-pygame does not depend on them.
+depends="python3 py3-pygame mesa-dri-gallium mesa-egl"
 # The version makes the display packages exclude each other. Every one of them provides =1.
 provides="vsmart-zangyapro-display=1"
 provider_priority=10
@@ -33,7 +34,7 @@ package() {
 	ln -s ../$pkgname.service "$sd"/multi-user.target.wants/
 }
 sha512sums="
-e5b30c5a56e83e2652bafb3ca93ae0ebaf9cafca6e6c80bb21d9a0547645cd69dfe5411f63cf49855736b6a776b174f54f0a95930796cfa251ab112b2aee8bdf  panel.py
+cc9166a844de6e913e8402374c136a91802c2daa5d0a8276d7606f479297eb82c043a6b0106527482fce18eaa5213ec11d101ba128402e1b014193181e0e9d49  panel.py
 8b2d5d6ce1a042d79ad41cfd6cd08ef3b95641a64b2d157a399e78bb3f4089f806d8177165059e2e8096c23c6190aa082b71b0b3937e6be16270e4e93d862b7a  vsmart-zangyapro-panel.rules
 82e5155ca3eb0ddfc108e095941dd79bb7862389859cd52b0b53e4f6e8ca7534a8bddaf58801ef5ea97c9e1c2b0a9bd397136deaeff519794ba6f09a373e2a27  vsmart-zangyapro-panel.service
 "
