@@ -9,6 +9,7 @@ dark until a picture arrives, and goes dark again when the computer answers 204 
 or has not answered for DARK_AFTER seconds (computer off, asleep, or no network).
 """
 import glob
+import http.client
 import io
 import json
 import os
@@ -38,13 +39,14 @@ def env_int(name, default):
 
 LIT_EVERY = max(1, env_int("PANEL_EVERY", 3))  # seconds between requests while lit
 DARK_EVERY = 5  # ... while dark
-DARK_AFTER = 15 # seconds without an answer before the panel goes dark
+DARK_AFTER = 15  # seconds without an answer before the panel goes dark
 # The backlight is most of what a lit panel costs in heat and battery, so it stays low.
 BRIGHTNESS = env_int("PANEL_BRIGHTNESS", 35)              # percent of the maximum
 NIGHT = os.environ.get("PANEL_NIGHT", "")                 # "22-6": night hours, local time
 NIGHT_BRIGHTNESS = env_int("PANEL_NIGHT_BRIGHTNESS", 8)   # percent, during NIGHT
 ROTATE = os.environ.get("PANEL_ROTATE", "auto")           # auto (accelerometer), right or left
 ROTATE_EVERY = 1  # seconds between looks at the accelerometer while lit
+SENSOR_RETRY = 30  # seconds before looking again for an accelerometer that is missing or failed
 
 
 def log(msg):
@@ -52,13 +54,16 @@ def log(msg):
 
 
 def read_url():
-    """First line of the address file that is not empty or a comment."""
-    with open(URL_FILE, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if line and not line.startswith("#"):
-                return line
-    raise SystemExit(f"no address in {URL_FILE}")
+    """First line of the address file that is not empty or a comment; None if there is none (yet)."""
+    try:
+        with open(URL_FILE, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#"):
+                    return line
+    except (OSError, UnicodeDecodeError):
+        pass
+    return None
 
 
 def read(path):
@@ -122,13 +127,20 @@ class Stats:
         return json.dumps(s, separators=(",", ":"))
 
 
+unwritable = set()
+
+
 def write(path, value):
+    """True when it worked. Callers try again later, so a file that keeps failing is logged once."""
     try:
         with open(path, "w", encoding="ascii") as f:
             f.write(str(value))
+        unwritable.discard(path)
         return True
     except OSError as e:
-        log(f"cannot write {path}: {e}")
+        if path not in unwritable:
+            unwritable.add(path)
+            log(f"cannot write {path}: {e}")
         return False
 
 
@@ -187,29 +199,28 @@ class Tilt:
 
     def __init__(self):
         self.turn = -90 if ROTATE == "left" else 90
+        self.auto = ROTATE == "auto"
         self.dir, self.pending = None, None
-        if ROTATE != "auto":
-            return
+        self.next_look, self.trouble = 0.0, None
+
+    def find(self):
+        """Look for the sensor and set it up. It hangs on the sensor hub, which can start late."""
         for d in sorted(glob.glob("/sys/bus/iio/devices/iio:device*")):
             if (read(f"{d}/name") or "").endswith("-accel"):
-                self.dir = d
-        if not self.dir:
-            log("no accelerometer; the picture stays turned right")
-            return
-        try:
-            self.scale = float(read(f"{self.dir}/in_accel_scale"))
-            self.matrix = [[float(v) for v in row.split(",")]
-                           for row in read(f"{self.dir}/in_mount_matrix").split(";")]
-            self.dev = "/dev/" + os.path.basename(self.dir)
-            os.close(os.open(self.dev, os.O_RDONLY | os.O_NONBLOCK))
-            ok = write(f"{self.dir}/buffer0/enable", 0)
-            for p in glob.glob(f"{self.dir}/scan_elements/*_en"):
-                ok = write(p, 1 if "_accel_" in p else 0) and ok
-            if not (ok and write(f"{self.dir}/buffer0/length", 64)):
-                raise OSError("cannot set it up")
-        except (OSError, ValueError, TypeError, AttributeError) as e:
-            log(f"accelerometer not usable ({e}); the picture stays turned right")
-            self.dir = None
+                break
+        else:
+            raise OSError("not there")
+        self.scale = float(read(f"{d}/in_accel_scale"))
+        self.matrix = [[float(v) for v in row.split(",")]
+                       for row in read(f"{d}/in_mount_matrix").split(";")]
+        self.dev = "/dev/" + os.path.basename(d)
+        os.close(os.open(self.dev, os.O_RDONLY | os.O_NONBLOCK))
+        ok = write(f"{d}/buffer0/enable", 0)
+        for p in glob.glob(f"{d}/scan_elements/*_en"):
+            ok = write(p, 1 if "_accel_" in p else 0) and ok
+        if not (ok and write(f"{d}/buffer0/length", 64)):
+            raise OSError("cannot set it up")
+        self.dir = d
 
     def look(self):
         """'right', 'left', or None (upright, flat, moving, no samples)."""
@@ -239,15 +250,22 @@ class Tilt:
         return "right" if x < 0 else "left"
 
     def update(self):
-        """Look once. True when the turn changed; two looks in a row must agree."""
-        if not self.dir:
+        """Look, if it is time to. True when the turn changed; two looks in a row must agree."""
+        if not self.auto or time.monotonic() < self.next_look:
             return False
         try:
+            if not self.dir:
+                self.find()
             side = self.look()
-        except OSError as e:
-            log(f"accelerometer failed ({e}); the picture stays as it is")
-            self.dir = None
+        except (OSError, ValueError, TypeError, AttributeError) as e:
+            self.dir, self.pending = None, None
+            self.next_look = time.monotonic() + SENSOR_RETRY
+            if str(e) != self.trouble:
+                self.trouble = str(e)
+                log(f"accelerometer not usable ({e}); the picture stays as it is, trying again")
             return False
+        self.trouble = None
+        self.next_look = time.monotonic() + ROTATE_EVERY
         turn = {"right": 90, "left": -90}.get(side)
         if turn is None or turn == self.turn:
             self.pending = None
@@ -260,9 +278,17 @@ class Tilt:
         return True
 
 
-def set_light(on):
-    # bl_power: 0 = on, 4 = powered down (FB_BLANK_POWERDOWN). The udev rule lets group video write it.
-    write(f"{BACKLIGHT}/bl_power", 0 if on else 4)
+class Light:
+    """The backlight switch. Call it as often as you like: it writes on a change, and again after a
+    write that failed (at boot the udev rule may not have opened the file to group video yet)."""
+
+    def __init__(self):
+        self.on = None
+
+    def set(self, on):
+        # bl_power: 0 = on, 4 = powered down (FB_BLANK_POWERDOWN)
+        if on != self.on and write(f"{BACKLIGHT}/bl_power", 0 if on else 4):
+            self.on = on
 
 
 class KmsScreen:
@@ -336,77 +362,86 @@ def fit(img, size, turn=90):
 
 def fetch(url, etag, stats):
     """Returns (status, body or None, etag). status 0 = no answer."""
-    req = urllib.request.Request(url, headers={"User-Agent": "vsmart-panel", "X-Phone-Stats": stats})
+    headers = {"User-Agent": "vsmart-panel", "X-Phone-Stats": stats}
     if etag:
-        req.add_header("If-None-Match", etag)
+        headers["If-None-Match"] = etag
     try:
+        req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=8) as r:
             body = r.read() if r.status == 200 else None
             return r.status, body, r.headers.get("ETag")
     except urllib.error.HTTPError as e:
         return e.code, None, etag
-    except (urllib.error.URLError, OSError):
+    except (OSError, http.client.HTTPException, ValueError):
+        # No connection, an answer cut off half way (the computer went to sleep), not HTTP at all,
+        # or an address that is none.
         return 0, None, etag
 
 
 def main():
-    url = read_url()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    light = Light()
+    light.set(False)  # first of all: nothing else darkens the panel in this display mode
     # Only the display: pygame.init() would also start audio (and try to spawn pulseaudio).
     screen = open_screen()
     black = pygame.Surface(screen.size)
     screen.show(black)
-    set_light(False)
-    log(f"panel {screen.size[0]}x{screen.size[1]}, asking {url.split('?')[0]}")
+    log(f"panel {screen.size[0]}x{screen.size[1]}")
 
-    lit, etag, last_answer, frames, picture = False, None, 0.0, 0, None
+    lit, etag, last_answer, frames, picture = False, None, 0, 0, None
+    dark_at = 0.0  # monotonic, so a clock that is set at boot does not matter
+    url, code = "", None
     tilt = Tilt()
     stats = Stats()
     stats.collect()  # first CPU sample
-    status = {}
     brightness = Brightness()
     try:
         while True:
             screen.pump()
-            try:
-                report = stats.collect()
-            except (OSError, ValueError) as e:
-                log(f"cannot read the phone's numbers: {e}")
-                report = "{}"
-            code, body, new_etag = fetch(url, etag, report)
-            now = time.time()
+            old_url, url = url, read_url()  # read each time: a new address needs no restart
+            if url != old_url:
+                etag = None
+                log(f"asking {url.split('?')[0]}" if url else f"no address in {URL_FILE}, waiting for one")
+            old_code, code, body = code, 0, None
+            if url:
+                try:
+                    report = stats.collect()
+                except (OSError, ValueError) as e:
+                    log(f"cannot read the phone's numbers: {e}")
+                    report = "{}"
+                code, body, new_etag = fetch(url, etag, report)
             if code in (200, 304, 503):
-                last_answer = now
+                last_answer, dark_at = int(time.time()), time.monotonic() + DARK_AFTER
             if code == 200 and body:
                 try:
                     picture = pygame.image.load(io.BytesIO(body), "frame.png")
                     screen.show(fit(picture, screen.size, tilt.turn))
                     etag, frames = new_etag, frames + 1
-                    brightness.update()
                     if not lit:
-                        set_light(True)
                         lit = True
                         log("lit")
                 except pygame.error as e:
                     log(f"bad picture: {e}")
-            go_dark = code in (204, 403, 404) or (now - last_answer > DARK_AFTER)
-            if lit and go_dark:
+            if lit and (not url or code in (204, 403, 404) or time.monotonic() > dark_at):
                 screen.show(black)
-                set_light(False)
                 lit, etag, picture = False, None, None
                 log(f"dark (answer {code})")
-            if code in (403, 404) and status.get("code") != code:
+            if lit:
+                brightness.update()  # also for a picture that stays the same (304)
+            light.set(lit)
+            if code in (403, 404) and code != old_code:
                 log(f"the computer refused the address ({code}); check {URL_FILE}")
-            status = {"lit": lit, "code": code, "frames": frames, "last_answer": int(last_answer), "at": int(now)}
-            write(STATUS_FILE, json.dumps(status))
+            write(STATUS_FILE, json.dumps(
+                {"lit": lit, "code": code, "frames": frames, "last_answer": last_answer, "at": int(time.time())}))
             next_ask = time.monotonic() + (LIT_EVERY if lit else DARK_EVERY)
-            while lit and tilt.dir and next_ask - time.monotonic() > ROTATE_EVERY:
-                if tilt.update() and picture is not None:
+            while (left := next_ask - time.monotonic()) > 0:
+                if lit and tilt.update():
                     screen.show(fit(picture, screen.size, tilt.turn))
-                time.sleep(ROTATE_EVERY)
-            time.sleep(max(0, next_ask - time.monotonic()))
+                if lit and tilt.auto:
+                    left = min(left, max(0.05, tilt.next_look - time.monotonic()))
+                time.sleep(left)
     finally:
-        set_light(False)
+        light.set(False)
 
 
 if __name__ == "__main__":

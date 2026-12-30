@@ -11,7 +11,7 @@ a Kiosk). Its parts:
 | `/usr/libexec/vsmart-zangyapro-panel/panel.py` | fetches and draws the pictures (python3, py3-pygame) |
 | `vsmart-zangyapro-panel.service` | runs it as the system user `vpanel` (group `video`), `MemoryMax=192M`, `OOMScoreAdjust=500`, brightness [settings](#heat-and-battery) |
 | `90-vsmart-zangyapro-panel.rules` | lets group `video` write the backlight's `bl_power`/`brightness` and `fb0/blank`, and read the accelerometer |
-| `/home/vpanel/panel.url` | **the address, on the phone only** (root:vpanel, 0640). The unit does not start without it |
+| `/home/vpanel/panel.url` | **the address, on the phone only** (root:vpanel, 0640), one line. Without it the panel stays dark. Read again before every request, so a change needs no restart |
 
 ## What the computer must serve
 
@@ -24,7 +24,7 @@ One address, asked with `GET` every 3 s while lit (`PANEL_EVERY`) and every 5 s 
 | `503` | keeps whatever it shows (the computer is starting) |
 | `204` | dark at once (turned off on the computer) |
 | `403`, `404` | dark, and logs that the address was refused |
-| no answer for 15 s | dark (computer off, asleep, no network) |
+| no answer for 15 s | dark at the next try, at most about 25 s after the last answer (computer off, asleep, no network) |
 
 Each request also carries the phone's own numbers in the header `X-Phone-Stats`, compact JSON under
 1 KB, read from `/proc` and `/sys` without privileges: `bat`, `charging`, `plugged`, `bat_temp`, `cpu_temp`
@@ -44,9 +44,11 @@ picture ends up upside down.
 The accelerometer (`qcom-smgr-accel`, through the sensor hub) only has a buffer, and runs at about
 200 Hz whatever it is asked. So the panel switches it on for a quarter of a second per look, once a
 second, and only while lit. Two looks in a row must agree before it turns. The panel sets the
-sensor's scan elements to x, y and z; nothing else on the phone reads it.
+sensor's scan elements to x, y and z; nothing else on the phone reads it. If the sensor is missing or
+fails, the panel looks for it again every 30 s.
 
-`scripts/sensor-test.py` (run as root, with the phone in your hand) checks touch and the
+`scripts/sensor-test.py` (run as root, with the phone in your hand and
+`vsmart-zangyapro-panel` stopped, because only one program can read the sensor) checks touch and the
 accelerometer and writes `/tmp/sensor-test.json`. Measured: flat gives about -9.6 on raw z, top to
 the left -9.6 on raw y, top to the right +10.0 on raw y, upright +9.7 on raw x
 (`in_mount_matrix` is `0, -1, 0; -1, 0, 0; 0, 0, 1`).
@@ -107,13 +109,29 @@ keyboards and touch, which a view-only panel does not need. Harmless.
 
 ## Install the package
 
+First remove a [try](#try-it-without-a-package-build), and install `py3-pygame` on the phone:
+`deploy` works without network, so it cannot fetch it.
+
 ```sh
-./dev.sh checksum vsmart-zangyapro-panel
+sudo apk add py3-pygame   # on the phone
+```
+
+Then, on your computer:
+
+```sh
 ./dev.sh pkg vsmart-zangyapro-panel
+# without --yes it only shows what would happen
 ./dev.sh deploy --yes --del vsmart-zangyapro-headless build-output/vsmart-zangyapro-panel-<version>.apk
 ```
 
-`python3` and `py3-pygame` come from the network on first install. That `apk add` can also upgrade
-`python3` itself (3.14 to 3.15 in December 2026), which other people's Python programs on the phone
+Put the address into a file `panel.url` on the phone, and install that (a try has done this already):
+
+```sh
+sudo install -m640 -o root -g vpanel panel.url /home/vpanel/panel.url && rm panel.url   # on the phone
+```
+
+Then `./dev.sh reboot`: the udev rules and the unit start with the next boot.
+
+That `apk add` can also upgrade `python3` itself (3.14 to 3.15 in December 2026), which other people's Python programs on the phone
 may notice: say so when you ask for the OK. Going back works as in
 [kiosk.md](kiosk.md#go-back-to-headless).

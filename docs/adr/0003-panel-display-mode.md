@@ -14,7 +14,8 @@ picture every few seconds and draws it with KMS/DRM (or the framebuffer). Decide
 
 ## Consequences
 - A third Display mode. It provides `vsmart-zangyapro-display=1` like the others and follows the
-  kiosk contract where it applies: own user, memory limit, address in a file under `/home`.
+  kiosk contract where it applies: own user, memory limit, address in a file under `/home`. Unlike a
+  kiosk it also runs without the address, because it is what keeps the panel dark.
 - The panel is dark unless the computer answers, so it is off whenever that computer is off.
 - Each picture is about 200 KB; at one every 3 s that is about 240 MB per hour while lit. Over a relayed
   Tailscale link that is noticeable; on the same network it is not.

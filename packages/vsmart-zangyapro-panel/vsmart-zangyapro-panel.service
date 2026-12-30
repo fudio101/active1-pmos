@@ -2,8 +2,8 @@
 Description=Display mode panel: show the pictures a computer serves
 After=network-online.target tailscaled.service systemd-udev-trigger.service
 Wants=network-online.target
-# The address stays on the phone (docs/panel.md). Without it there is nothing to show.
-ConditionPathExists=/home/vpanel/panel.url
+# It also runs without /home/vpanel/panel.url (docs/panel.md) and then keeps the panel dark:
+# nothing else switches the backlight off in this display mode.
 
 [Service]
 User=vpanel
@@ -20,7 +20,7 @@ RestartSec=10
 RuntimeDirectory=vsmart-zangyapro-panel
 RuntimeDirectoryMode=0755
 # The server's other work comes first: this dies before it does.
-# Measured: about 52 MB resident, cgroup peak 116 MB with page cache (2026-12-28).
+# Measured: about 52 MB resident, cgroup peak 139 MB with page cache (2026-12-30).
 MemoryHigh=128M
 MemoryMax=192M
 OOMScoreAdjust=500
